@@ -17,14 +17,15 @@ async function verify(request: Request, body: string, publicKey: string) {
 }
 
 /** Post public follow-ups once Discord has registered the interaction response. */
-async function announce(appId: string, token: string, announcements: string[]) {
+async function announce(appId: string, token: string, announcements: (string | object)[]) {
   await scheduler.wait(1000);
-  for (const content of announcements) {
-    await fetch(`https://discord.com/api/v10/webhooks/${appId}/${token}`, {
+  for (const message of announcements) {
+    const res = await fetch(`https://discord.com/api/v10/webhooks/${appId}/${token}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+      body: JSON.stringify(typeof message === 'string' ? { content: message, allowed_mentions: { parse: [] } } : message),
     });
+    if (!res.ok) console.warn('announcement failed', res.status, await res.text());
   }
 }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  settle, starsFor, tick, voteAscend, work, yolo, heist,
+  claimDrop, rollDrop, settle, starsFor, tick, voteAscend, work, yolo, heist,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -133,6 +133,18 @@ test('heists move a tenth of the loot or pay bail, with cooldown and shield', ()
   heist(g, p, other, 31 * 60_000, 0.99, 'a', 'c');
   assert.deepEqual([p.coins, other.coins], [1350, 1150]);
   assert.match(heist(g, other, undefined, 0, 0, 'c', 'd').notice, /nothing worth stealing/);
+});
+
+test('stimulus checks drop on a timer and only another player can cash them, once', () => {
+  const { g, p } = setup();
+  assert.equal(rollDrop(g, 'a', 1000, 0), undefined); // first activity only schedules
+  assert.equal(rollDrop(g, 'a', 2000, 0), undefined);
+  assert.ok(rollDrop(g, 'a', g.nextDrop, 0));
+  const id = g.drop;
+  assert.equal(claimDrop(g, p, id, 'a', id).claimed, false);
+  assert.equal(claimDrop(g, p, id, 'b', id).claimed, true);
+  assert.deepEqual([p.coins, g.progress, g.drop], [500, 500, 0]);
+  assert.equal(claimDrop(g, p, id, 'c', id).claimed, false);
 });
 
 test('number formatting', () => {

@@ -17,6 +17,8 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
 - **YOLO** a share of your coins on a double-or-nothing. Half of every loss feeds the guild jackpot,
   which any YOLO can hit; the biggest losers make the hall of shame.
 - Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail.
+- While people are playing, a **stimulus check** drops in the channel every few hours. The first
+  member to grab it — other than whoever triggered it — gets ten minutes of the whole guild's income.
 - From Era 8 the guild can vote to **ascend**: everyone restarts at Era 1, and the guild keeps stars
   that boost production permanently.
 
