@@ -94,7 +94,9 @@ function build({ g, p, now }: Panel) {
       );
     }),
     row(...([1, 10, 'max'] as const).map((a) =>
-      button(`amt:${a}`, a === 'max' ? 'Max' : `×${a}`, a === amount ? Style.Primary : Style.Secondary, a === amount))),
+      button(`amt:${a}`, a === 'max' ? 'Max' : `×${a}`, a === amount ? Style.Primary : Style.Secondary, a === amount)),
+      button('act:auto', '⚡ Buy best', Style.Success, p.coins < Math.min(...GENERATORS.map((_, k) => genCost(k, p.gens[k], 1)))),
+    ),
   ];
 }
 

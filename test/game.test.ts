@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
+  autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
   claimDrop, rollDrop, tickStock, trade, settle, starsFor, tick, voteAscend, work, yolo, heist,
 } from '../src/game.ts';
 
@@ -29,6 +29,16 @@ test('max affordable matches the bulk cost formula', () => {
   const n = maxAffordable(0, 3, 1000);
   assert.ok(genCost(0, 3, n) <= 1000);
   assert.ok(genCost(0, 3, n + 1) > 1000);
+});
+
+test('auto-buy spends the wallet on the best-value buildings', () => {
+  const { g, p } = setup(2000);
+  const result = autoBuy(g, p);
+  assert.match(result.notice, /Bought/);
+  assert.ok(p.coins < genCost(0, p.gens[0], 1));
+  assert.ok(p.gens[1] > 0 && p.gens[2] > 0);
+  near(g.rate, p.rate);
+  assert.match(autoBuy(g, p).notice, /can't afford/);
 });
 
 test('passive income is settled lazily and feeds the era', () => {
