@@ -103,6 +103,7 @@ export class GuildDO extends DurableObject<Env> {
       }
     }
 
+    settle(g, p); // resets the player straight away if their vote just ascended the guild
     const drop = rollDrop(g, userId, now, Math.random());
     this.persist(userId, p);
     const announcements = [
