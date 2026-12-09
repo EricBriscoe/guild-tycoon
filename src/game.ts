@@ -137,7 +137,7 @@ export const toolName = (level: number) =>
 export const rankName = (lifetime: number) =>
   RANKS[Math.min(RANKS.length - 1, Math.floor(Math.log10(Math.max(1, lifetime)) / 2.5))];
 
-export const eraGoal = (era: number) => 5_000 * 40 ** (era - 1);
+export const eraGoal = (era: number) => 5_000 * 100 ** (era - 1);
 export const starsFor = (era: number) => (era < ASCEND_ERA ? 0 : (era - ASCEND_ERA + 2) ** 2);
 export const rallyMult = (g: Guild) => 2 + 0.5 * g.projects[2].level;
 export const rallyActive = (g: Guild, now: number) => now < g.rallyUntil;
