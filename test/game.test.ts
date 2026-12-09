@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  settle, starsFor, tick, voteAscend, work,
+  settle, starsFor, tick, voteAscend, work, yolo, heist,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -16,13 +16,13 @@ function setup(coins = 0) {
 
 test('working earns coins and guild progress, with a cooldown', () => {
   const { g, p } = setup();
-  work(g, p, 5000, 1);
-  assert.equal(p.coins, 1);
-  assert.equal(g.progress, 1);
-  work(g, p, 5500, 1);
-  assert.equal(p.coins, 1);
+  work(g, p, 5000, 0.99);
+  assert.equal(p.coins, 3);
+  assert.equal(g.progress, 3);
+  work(g, p, 5500, 0.99);
+  assert.equal(p.coins, 3);
   work(g, p, 6000, 0);
-  assert.equal(p.coins, 11);
+  assert.equal(p.coins, 33);
 });
 
 test('max affordable matches the bulk cost formula', () => {
@@ -36,7 +36,7 @@ test('passive income is settled lazily and feeds the era', () => {
   buyGen(g, p, 1, 1);
   assert.equal(g.rate, 1);
   tick(g, 60_000);
-  settle(g, p, 60_000);
+  settle(g, p);
   near(p.coins, 60);
   near(g.progress, 60);
 });
@@ -46,7 +46,7 @@ test('era advances mid-interval and doubles production from that moment', () => 
   buyGen(g, p, 1, 10); // 10/s
   const coins = p.coins;
   tick(g, 1_000_000); // era 1 needs 5,000 → 500s; the remaining 500s run at ×2
-  settle(g, p, 1_000_000);
+  settle(g, p);
   assert.equal(g.era, 2);
   near(p.coins - coins, 5_000 + 10_000);
   near(g.progress, 10_000);
@@ -58,7 +58,7 @@ test('rally boosts only while active', () => {
   rally(g, 0, 'x');
   assert.equal(multiplier(g, 0), 2);
   tick(g, 30 * 60_000); // 15 min at ×2, 15 min at ×1
-  settle(g, p, 30 * 60_000);
+  settle(g, p);
   near(p.coins, 900 * 2 + 900);
   assert.match(rally(g, 30 * 60_000, 'x').notice, /recovering/);
 });
@@ -87,15 +87,15 @@ test('ascension needs enough votes, grants stars and resets players lazily', () 
   const { g, p } = setup(1000);
   buyGen(g, p, 0, 1);
   assert.match(voteAscend(g, 'a', 2, 'a').notice, /unlocks/);
-  g.era = 6;
+  g.era = 9;
   voteAscend(g, 'a', 2, 'a');
   assert.equal(g.ascensions, 0);
   voteAscend(g, 'b', 2, 'b');
   assert.equal(g.ascensions, 1);
-  assert.equal(g.stars, starsFor(6));
+  assert.equal(g.stars, starsFor(9));
   assert.deepEqual([g.era, g.rate, g.votes.length], [1, 0, 0]);
   tick(g, 10_000);
-  settle(g, p, 10_000);
+  settle(g, p);
   assert.deepEqual([p.coins, p.rate, p.gens[0]], [0, 0, 0]);
   near(multiplier(g, 10_000), 1 + 0.1 * g.stars);
 });
@@ -104,8 +104,35 @@ test('a long-idle guild catches up through many eras without hanging', () => {
   const { g, p } = setup(1e17);
   buyGen(g, p, 7, 100);
   tick(g, 365 * 86_400_000);
-  assert.ok(g.era > 5);
+  assert.ok(g.era > 3);
   assert.ok(g.progress < eraGoal(g.era));
+});
+
+test('YOLO doubles or loses the bet, and losses feed the jackpot', () => {
+  const { g, p } = setup(1000);
+  yolo(g, p, '50', 100_000, 0, 1, 'x');
+  assert.equal(p.coins, 1500);
+  assert.match(yolo(g, p, 'all', 105_000, 0.99, 1, 'x').notice, /shuffling/);
+  yolo(g, p, 'all', 120_000, 0.99, 1, 'x');
+  assert.deepEqual([p.coins, g.pot, p.yoloLost], [0, 750, 1500]);
+  p.coins = 10;
+  const win = yolo(g, p, 'all', 140_000, 0, 0, 'x');
+  assert.equal(p.coins, 20 + 500); // jackpot is capped at 50× the bet
+  assert.equal(g.pot, 250);
+  assert.match(win.announce ?? '', /jackpot/);
+});
+
+test('heists move a tenth of the loot or pay bail, with cooldown and shield', () => {
+  const { g, p } = setup(1000);
+  const mark = { ...newPlayer(g), coins: 5000 };
+  heist(g, p, mark, 0, 0, 'a', 'b');
+  assert.deepEqual([p.coins, mark.coins], [1500, 4500]);
+  assert.match(heist(g, p, mark, 1000, 0, 'a', 'b').notice, /laying low/);
+  const other = { ...newPlayer(g), coins: 1000 };
+  assert.match(heist(g, other, mark, 1000, 0, 'c', 'b').notice, /high alert/);
+  heist(g, p, other, 31 * 60_000, 0.99, 'a', 'c');
+  assert.deepEqual([p.coins, other.coins], [1350, 1150]);
+  assert.match(heist(g, other, undefined, 0, 0, 'c', 'd').notice, /nothing worth stealing/);
 });
 
 test('number formatting', () => {
