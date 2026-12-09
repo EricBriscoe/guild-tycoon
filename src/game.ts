@@ -26,6 +26,9 @@ export interface Guild {
   dropBy: string;
   /** When the next stimulus check is due, or 0 if unscheduled. */
   nextDrop: number;
+  /** Seeds this guild's $MEME price history. */
+  seed: number;
+  stock: { price: number; tick: number; history: number[] };
 }
 
 export interface Player {
@@ -46,6 +49,9 @@ export interface Player {
   yoloLost: number;
   heistReadyAt: number;
   shieldUntil: number;
+  /** $MEME shares held, and the coins paid for them. */
+  shares: number;
+  invested: number;
 }
 
 export interface Result {
@@ -103,6 +109,9 @@ export const YOLO_BETS: Record<string, { fraction: number; jackpot: number }> = 
 const HEIST_COOLDOWN_MS = 30 * 60_000;
 const HEIST_SHIELD_MS = 3_600_000;
 const HEIST_CHANCE = 0.4;
+const STOCK_BASE = 100;
+export const STOCK_TICK_MS = 15 * 60_000;
+export const STOCK_HISTORY = 24;
 const DROP_MIN_MS = 3_600_000;
 const DROP_SPREAD_MS = 2 * 3_600_000;
 export const ASCEND_ERA = 8;
@@ -142,6 +151,7 @@ export function newGuild(now: number): Guild {
     era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0, pot: 0,
     drop: 0, dropBy: '', nextDrop: 0,
+    seed: Math.floor(Math.random() * 2 ** 32), stock: { price: STOCK_BASE, tick: 0, history: [] },
   };
 }
 
@@ -149,7 +159,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lastYolo: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0,
+    lastYolo: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0,
   };
 }
 
@@ -189,7 +199,7 @@ export function tick(g: Guild, now: number) {
 /** Credit a player's passive income since they last settled. Call after `tick`. */
 export function settle(g: Guild, p: Player) {
   if (p.run !== g.ascensions) {
-    Object.assign(p, { run: g.ascensions, coins: 0, earned: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0 });
+    Object.assign(p, { run: g.ascensions, coins: 0, earned: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0, shares: 0, invested: 0 });
   } else {
     const gain = p.rate * (g.idx - p.idx);
     p.coins += gain;
@@ -320,6 +330,63 @@ export function claimDrop(g: Guild, p: Player, id: number, userId: string, now: 
   const amount = Math.max(500, g.rate * 600) * multiplier(g, now);
   earn(g, p, amount);
   return { claimed: true, notice: `${EMOJI.jpow} <@${userId}> cashed the stimulus check: **+${fmt(amount)} 🪙**` };
+}
+
+/** Deterministic uniform [0, 1) noise, so price history never has to be stored or ticked in the background. */
+function noise(seed: number, n: number) {
+  let x = (seed ^ Math.imul(n, 0x9e3779b1)) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 2 ** 32;
+}
+
+/**
+ * Advance the $MEME price to `now`: a mean-reverting random walk with rare pumps and rug pulls.
+ * Returns news when one of those just happened.
+ */
+export function tickStock(g: Guild, now: number): string | undefined {
+  const { stock } = g;
+  const target = Math.floor(now / STOCK_TICK_MS);
+  if (!stock.tick) stock.tick = target - STOCK_HISTORY; // a new listing starts with a full chart
+  let news: string | undefined;
+  for (let n = Math.max(stock.tick + 1, target - 500); n <= target; n++) {
+    const u = noise(g.seed, 2 * n);
+    let move = 0.03 * Math.log(STOCK_BASE / stock.price) + 0.2 * (u + noise(g.seed, 2 * n + 1) - 1);
+    if (u < 0.01) move += 0.5;
+    else if (u > 0.99) move -= 0.7;
+    const price = Math.min(5000, Math.max(5, stock.price * Math.exp(move)));
+    if (n === target && (u < 0.01 || u > 0.99)) {
+      const change = `${Math.round((price / stock.price - 1) * 100)}%`;
+      news = u < 0.01
+        ? `📈 **$MEME is pumping!** +${change} to ${price.toFixed(2)}. ${EMOJI.nfa}`
+        : `📉 **$MEME just got rug-pulled.** ${change} to ${price.toFixed(2)}. ${EMOJI.lost}`;
+    }
+    stock.price = price;
+    stock.history = [...stock.history, price].slice(-STOCK_HISTORY);
+  }
+  stock.tick = target;
+  return news;
+}
+
+/** Buy $MEME with a share of your coins, or sell a share of your bag. */
+export function trade(g: Guild, p: Player, side: string, percent: number): Result {
+  const fraction = Math.min(1, Math.max(0, percent / 100));
+  const { price } = g.stock;
+  if (side === 'buy') {
+    const spend = p.coins * fraction;
+    if (spend < 1) return { notice: "📈 You're too broke to buy the dip." };
+    p.coins -= spend;
+    p.shares += spend / price;
+    p.invested += spend;
+    return { notice: `📈 Bought ${fmt(spend)} 🪙 of $MEME at ${price.toFixed(2)}. ${EMOJI.nfa}` };
+  }
+  const proceeds = p.shares * fraction * price;
+  if (proceeds < 1) return { notice: '📉 You have no $MEME to sell.' };
+  const profit = proceeds - p.invested * fraction;
+  p.shares *= 1 - fraction;
+  p.invested *= 1 - fraction;
+  p.coins += proceeds;
+  return { notice: `${profit >= 0 ? '💰' : '🧻'} Sold for ${fmt(proceeds)} 🪙 (${profit >= 0 ? '+' : '−'}${fmt(Math.abs(profit))}).` };
 }
 
 /** Double-or-nothing on a share of your coins; half of every loss feeds the guild jackpot. */

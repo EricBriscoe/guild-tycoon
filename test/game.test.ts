@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, rollDrop, settle, starsFor, tick, voteAscend, work, yolo, heist,
+  claimDrop, rollDrop, tickStock, trade, settle, starsFor, tick, voteAscend, work, yolo, heist,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -145,6 +145,26 @@ test('stimulus checks drop on a timer and only another player can cash them, onc
   assert.equal(claimDrop(g, p, id, 'b', id).claimed, true);
   assert.deepEqual([p.coins, g.progress, g.drop], [500, 500, 0]);
   assert.equal(claimDrop(g, p, id, 'c', id).claimed, false);
+});
+
+test('$MEME stays in bounds, and trades convert at the current price', () => {
+  const { g, p } = setup(1000);
+  g.seed = 1234;
+  tickStock(g, 15 * 60_000 * 1000);
+  tickStock(g, 15 * 60_000 * 1400);
+  assert.equal(g.stock.history.length, 24);
+  assert.ok(g.stock.history.every((h) => h >= 5 && h <= 5000));
+  const again = { ...newGuild(0), seed: 1234 };
+  tickStock(again, 15 * 60_000 * 1000);
+  tickStock(again, 15 * 60_000 * 1400);
+  assert.equal(again.stock.price, g.stock.price); // deterministic per seed
+
+  trade(g, p, 'buy', 50);
+  near(p.shares * g.stock.price, 500);
+  g.stock.price *= 2;
+  trade(g, p, 'sell', 100);
+  near(p.coins, 1500);
+  assert.deepEqual([p.shares, p.invested], [0, 0]);
 });
 
 test('number formatting', () => {
