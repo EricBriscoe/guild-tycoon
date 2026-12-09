@@ -1,9 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  buyGen, buyTool, daily, eraName, fund, heist, newGuild, newPlayer, rally, settle, tick, voteAscend, work, yolo,
+  buyGen, buyTool, claimDrop, daily, eraName, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
-import { renderPanel, renderTop } from './ui.ts';
+import { renderDrop, renderPanel, renderTop } from './ui.ts';
 import type { Amount, TopRow, View } from './ui.ts';
 
 export interface GameRequest {
@@ -17,11 +17,12 @@ export interface GameRequest {
 export interface GameResponse {
   /** Discord interaction response. */
   response: object;
-  /** Public messages to post in the channel. */
-  announcements: string[];
+  /** Public messages to post in the channel: plain text or a full message payload. */
+  announcements: (string | object)[];
 }
 
 const ACTIVE_MS = 48 * 3_600_000;
+const EPHEMERAL = 64;
 const CHANNEL_MESSAGE = 4;
 const UPDATE_MESSAGE = 7;
 
@@ -65,6 +66,15 @@ export class GuildDO extends DurableObject<Env> {
     } else if (kind === 'amt') {
       view = 'build';
       amount = parseAmount(name);
+    } else if (kind === 'drop') {
+      const claim = claimDrop(g, p, Number(name), userId, now);
+      this.persist(userId, p);
+      return {
+        response: claim.claimed
+          ? { type: UPDATE_MESSAGE, data: renderDrop(claim.notice) }
+          : { type: CHANNEL_MESSAGE, data: { content: claim.notice, flags: EPHEMERAL } },
+        announcements: this.eraNews(before),
+      };
     } else if (kind === 'heist') {
       view = 'heist';
       const mark = target && target !== userId ? this.load(target) : undefined;
@@ -89,13 +99,13 @@ export class GuildDO extends DurableObject<Env> {
       }
     }
 
-    this.sql.exec('INSERT OR REPLACE INTO guild (id, data) VALUES (1, ?)', JSON.stringify(g));
-    this.save(userId, p);
-
-    const announcements = result?.announce ? [result.announce] : [];
-    if (g.ascensions === before.ascensions && g.era > before.era) {
-      announcements.push(`🎉 The guild has entered the **${eraName(g.era)}** (Era ${g.era})! All production doubled.`);
-    }
+    const drop = rollDrop(g, userId, now, Math.random());
+    this.persist(userId, p);
+    const announcements = [
+      ...(result?.announce ? [result.announce] : []),
+      ...this.eraNews(before),
+      ...(drop ? [renderDrop(drop, g.drop)] : []),
+    ];
 
     if (command === 'top') {
       return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, announcements };
@@ -108,6 +118,22 @@ export class GuildDO extends DurableObject<Env> {
       votesNeeded: view === 'guild' ? this.votesNeeded(now) : 0,
     });
     return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, announcements };
+  }
+
+  private eraNews(before: { era: number; ascensions: number }) {
+    const g = this.g;
+    return g.ascensions === before.ascensions && g.era > before.era
+      ? [`🎉 The guild has entered the **${eraName(g.era)}** (Era ${g.era})! All production doubled.`]
+      : [];
+  }
+
+  private saveGuild() {
+    this.sql.exec('INSERT OR REPLACE INTO guild (id, data) VALUES (1, ?)', JSON.stringify(this.g));
+  }
+
+  private persist(userId: string, p: Player) {
+    this.saveGuild();
+    this.save(userId, p);
   }
 
   private load(id: string): Player | undefined {

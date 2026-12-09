@@ -167,6 +167,19 @@ export function renderPanel(panel: Panel) {
   };
 }
 
+/** Public message offering a stimulus check, or its result when `dropId` is omitted. */
+export function renderDrop(content: string, dropId?: number) {
+  return {
+    flags: COMPONENTS_V2,
+    allowed_mentions: { parse: [] },
+    components: [{
+      type: 17,
+      accent_color: ACCENT,
+      components: [text(content), ...(dropId ? [row(button(`drop:${dropId}`, '💸 Grab it', Style.Success))] : [])],
+    }],
+  };
+}
+
 /** Public message payload for `/top`. */
 export function renderTop(g: Guild, now: number, top: TopRow[]) {
   const goal = eraGoal(g.era);

@@ -20,6 +20,12 @@ export interface Guild {
   lifetime: number;
   /** Jackpot fed by lost YOLO bets. */
   pot: number;
+  /** Id of the unclaimed stimulus check, or 0. */
+  drop: number;
+  /** Player whose activity triggered it; they can't claim it. */
+  dropBy: string;
+  /** When the next stimulus check is due, or 0 if unscheduled. */
+  nextDrop: number;
 }
 
 export interface Player {
@@ -97,6 +103,8 @@ export const YOLO_BETS: Record<string, { fraction: number; jackpot: number }> = 
 const HEIST_COOLDOWN_MS = 30 * 60_000;
 const HEIST_SHIELD_MS = 3_600_000;
 const HEIST_CHANCE = 0.4;
+const DROP_MIN_MS = 3_600_000;
+const DROP_SPREAD_MS = 2 * 3_600_000;
 export const ASCEND_ERA = 8;
 export const STAR_BONUS = 0.1;
 
@@ -133,6 +141,7 @@ export function newGuild(now: number): Guild {
   return {
     era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0, pot: 0,
+    drop: 0, dropBy: '', nextDrop: 0,
   };
 }
 
@@ -288,6 +297,29 @@ export function voteAscend(g: Guild, userId: string, needed: number, who: string
     notice: `🌠 The guild ascended! +${stars} ⭐`,
     announce: `🌠 **The guild has ascended** from the ${eraName(era)}! +${stars} ⭐ (now ${g.stars} — +${Math.round(g.stars * STAR_BONUS * 100)}% production forever). Everyone starts fresh in the ${eraName(1)}.`,
   };
+}
+
+/**
+ * Stimulus checks appear every few hours while someone is playing. Returns the public
+ * message when `userId`'s activity triggers one.
+ */
+export function rollDrop(g: Guild, userId: string, now: number, roll: number): string | undefined {
+  const due = g.nextDrop > 0 && now >= g.nextDrop;
+  if (g.nextDrop === 0 || due) g.nextDrop = now + DROP_MIN_MS + roll * DROP_SPREAD_MS;
+  if (!due) return;
+  g.drop = now;
+  g.dropBy = userId;
+  return `${EMOJI.jpow} **Stimulus check!** <@${userId}>'s hustle caught the Fed's eye. First to grab it keeps it — anyone but them.`;
+}
+
+/** The first other player to grab a stimulus check gets ten minutes of the whole guild's production. */
+export function claimDrop(g: Guild, p: Player, id: number, userId: string, now: number): Result & { claimed: boolean } {
+  if (!id || g.drop !== id) return { claimed: false, notice: '💸 Too slow — that check was already cashed.' };
+  if (g.dropBy === userId) return { claimed: false, notice: "💸 Not yours — your hustle attracted it, but it's for the rest of the guild." };
+  g.drop = 0;
+  const amount = Math.max(500, g.rate * 600) * multiplier(g, now);
+  earn(g, p, amount);
+  return { claimed: true, notice: `${EMOJI.jpow} <@${userId}> cashed the stimulus check: **+${fmt(amount)} 🪙**` };
 }
 
 /** Double-or-nothing on a share of your coins; half of every loss feeds the guild jackpot. */
