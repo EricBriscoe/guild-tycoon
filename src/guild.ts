@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  buyGen, buyTool, claimDrop, daily, eraName, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
+  autoBuy, buyGen, buyTool, claimDrop, daily, eraName, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderDrop, renderPanel, renderTop } from './ui.ts';
@@ -91,6 +91,9 @@ export class GuildDO extends DurableObject<Env> {
       else if (name === 'stonk') {
         view = 'stonks';
         result = trade(g, p, args[0], Number(args[1]));
+      } else if (name === 'auto') {
+        view = 'build';
+        result = autoBuy(g, p);
       } else if (name === 'buy') {
         view = 'build';
         result = buyGen(g, p, Number(args[0]), parseAmount(args[1]));

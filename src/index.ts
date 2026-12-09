@@ -49,7 +49,7 @@ export default {
       target: interaction.data.values?.[0],
     });
     // Usage log for tuning: which actions people actually use. No user ids.
-    console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, announced: announcements.length }));
+    console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, announced: announcements.map((a) => (typeof a === 'string' ? a.slice(0, 12) : 'drop')) }));
     if (announcements.length) ctx.waitUntil(announce(interaction.application_id, interaction.token, announcements));
     return Response.json(response);
   },

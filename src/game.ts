@@ -253,6 +253,25 @@ export function buyGen(g: Guild, p: Player, k: number, amount: number | 'max'): 
   return { notice: `${gen.emoji} Bought **${n}× ${gen.name}** for ${fmt(cost)} 🪙.` };
 }
 
+/** Spend down the wallet on whichever affordable building pays back fastest, repeatedly. */
+export function autoBuy(g: Guild, p: Player): Result {
+  const start = p.coins;
+  let bought = 0;
+  for (; bought < 1000; bought++) {
+    let best = -1;
+    let bestValue = 0;
+    for (let k = 0; k < GENERATORS.length; k++) {
+      const cost = genCost(k, p.gens[k], 1);
+      const value = genOutput(k, p.gens[k]) / cost;
+      if (cost <= p.coins && value > bestValue) [best, bestValue] = [k, value];
+    }
+    if (best < 0) break;
+    buyGen(g, p, best, 1);
+  }
+  if (!bought) return { notice: "❌ You can't afford any building yet." };
+  return { notice: `⚡ Bought **${bought}** building${bought === 1 ? '' : 's'} for ${fmt(start - p.coins)} 🪙.` };
+}
+
 export function fund(g: Guild, p: Player, i: number, who: string): Result {
   const project = g.projects[i];
   if (!project) return { notice: '❌ Unknown project.' };
