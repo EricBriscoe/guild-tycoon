@@ -53,6 +53,10 @@ function home({ g, p, now }: Panel) {
   const day = Math.floor(now / 86_400_000);
   const cost = toolCost(p.tool);
   return [
+    ...(p.lifetime ? [] : [text(
+      '👋 **Welcome!** Grab your **daily bonus**, spend it under **Build**, and hit **Work** for more. ' +
+      'Everything the server earns pushes the era bar — each new era doubles everyone\'s income.',
+    )]),
     text(
       `**Your workshop** — ${rankName(p.lifetime)}\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
@@ -122,7 +126,7 @@ function heist({ p, now }: Panel) {
   return [
     text(
       `**🥷 Heist** · your 🪙 **${fmt(p.coins)}**\n` +
-      `Pick a mark. 40% of the time you take a tenth of their coins; otherwise you pay them a tenth of yours in bail.\n` +
+      `Pick a mark. 40% of the time you take a tenth of their coins; otherwise you pay them bail (a tenth of yours, or ten minutes of income).\n` +
       `-# ${now < p.heistReadyAt ? `You're laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>.` : 'Everyone hears how it went.'}`,
     ),
     row({ type: 5, custom_id: 'heist', placeholder: 'Pick your mark', disabled: now < p.heistReadyAt }),

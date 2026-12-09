@@ -69,7 +69,7 @@ export const MILESTONE = 25;
 export const PROJECTS = [
   { name: 'Guildhall', emoji: '🏛️', effect: '+25% production per level', cost: 2_000, growth: 8 },
   { name: 'Forge', emoji: '🔨', effect: '+25% work power per level', cost: 1_000, growth: 8 },
-  { name: 'Beacon', emoji: '🗼', effect: '+0.5× rally strength per level', cost: 10_000, growth: 8 },
+  { name: 'Beacon', emoji: '🗼', effect: '+0.5× money printer strength per level', cost: 10_000, growth: 8 },
 ];
 
 const ERAS = [
@@ -133,7 +133,7 @@ export const maxAffordable = (k: number, owned: number, coins: number) =>
   Math.max(0, Math.floor(Math.log((coins * (GEN_GROWTH - 1)) / (GENERATORS[k].cost * GEN_GROWTH ** owned) + 1) / Math.log(GEN_GROWTH) + 1e-9));
 export const baseRate = (gens: number[]) => gens.reduce((sum, count, k) => sum + count * genOutput(k, count), 0);
 export const workPower = (g: Guild, p: Player, now: number) =>
-  (3 + 0.1 * p.rate) * (p.tool + 1) * (1 + 0.25 * g.projects[1].level) * multiplier(g, now);
+  (3 + 0.5 * p.rate) * (p.tool + 1) * (1 + 0.25 * g.projects[1].level) * multiplier(g, now);
 
 const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 
@@ -370,7 +370,8 @@ export function heist(g: Guild, p: Player, target: Player | undefined, now: numb
     p.coins += loot;
     return { notice: `🥷 Clean getaway: +${fmt(loot)} 🪙`, announce: `🥷 ${who} robbed ${victim} for **${fmt(loot)} 🪙** and got away with it.` };
   }
-  const bail = p.coins / 10;
+  // At least ten minutes of income, so spending down to zero first doesn't make heists free.
+  const bail = Math.min(p.coins, Math.max(p.coins / 10, p.rate * multiplier(g, now) * 600));
   p.coins -= bail;
   target.coins += bail;
   return { notice: `🚨 Busted! You paid ${fmt(bail)} 🪙 bail.`, announce: `🚨 ${who} got caught robbing ${victim} and paid them ${fmt(bail)} 🪙 in bail. ${EMOJI.huh}` };
