@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "guild-tycoon",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "vars": {
+    "DISCORD_PUBLIC_KEY": "aea9f2edd82514585d7c712606d6c233f32daaad066c9762f487ea519e8e4d13"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "GUILD", "class_name": "GuildDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GuildDO"] }]
+}
