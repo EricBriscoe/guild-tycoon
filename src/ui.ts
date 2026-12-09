@@ -38,13 +38,20 @@ const bar = (fraction: number, width = 16) => {
   return `\`${'█'.repeat(filled)}${'░'.repeat(width - filled)}\``;
 };
 
+const duration = (seconds: number) =>
+  seconds < 3600 ? `${Math.ceil(seconds / 60)}m`
+    : seconds < 86_400 ? `${Math.round(seconds / 3600)}h`
+      : seconds < 99 * 86_400 ? `${Math.round(seconds / 86_400)}d` : '99d+';
+
 function header({ g, now }: Panel) {
   const goal = eraGoal(g.era);
+  const perSec = g.rate * multiplier(g, now);
+  const eta = perSec > 0 ? ` · next era in ~${duration((goal - g.progress) / perSec)}` : '';
   const rallyLine = rallyActive(g, now) ? ` · 🖨️ Printer ×${rallyMult(g)} until <t:${Math.ceil(g.rallyUntil / 1000)}:R>` : '';
   return text(
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
-    `-# ⭐ ${g.stars} stars · ×${fmt(multiplier(g, now))} production${rallyLine}`,
+    `-# ⭐ ${g.stars} stars · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}`,
   );
 }
 
@@ -59,7 +66,8 @@ function home({ g, p, now }: Panel) {
     text(
       `**Your workshop** — ${rankName(p.lifetime)}\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
-      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it`,
+      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${g.stock.price.toFixed(2)}` +
+      (starsFor(g.era) ? `\n🌠 **Ascension is unlocked** (+${starsFor(g.era)} ⭐) — vote under **Guild**.` : ''),
     ),
     section(
       `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — stronger swings`,
