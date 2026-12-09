@@ -84,7 +84,7 @@ export const MILESTONE = 25;
 
 export const PROJECTS = [
   { name: 'Guildhall', emoji: '🏛️', effect: '+25% production per level', cost: 2_000, growth: 8 },
-  { name: 'Forge', emoji: '🔨', effect: '+25% work power per level', cost: 1_000, growth: 8 },
+  { name: 'Forge', emoji: '🔨', effect: 'stronger Work swings for everyone', cost: 1_000, growth: 8 },
   { name: 'Beacon', emoji: '🗼', effect: '+0.5× money printer strength per level', cost: 10_000, growth: 8 },
 ];
 
@@ -152,8 +152,14 @@ export const genCost = (k: number, owned: number, n: number) =>
 export const maxAffordable = (k: number, owned: number, coins: number) =>
   Math.max(0, Math.floor(Math.log((coins * (GEN_GROWTH - 1)) / (GENERATORS[k].cost * GEN_GROWTH ** owned) + 1) / Math.log(GEN_GROWTH) + 1e-9));
 export const baseRate = (gens: number[]) => gens.reduce((sum, count, k) => sum + count * genOutput(k, count), 0);
-export const workPower = (g: Guild, p: Player, now: number) =>
-  (3 + 0.5 * p.rate) * (p.tool + 1) * (1 + 0.25 * g.projects[1].level) * multiplier(g, now);
+/**
+ * A swing pays a flat amount plus a slice of passive income. Tool and Forge levels grow that slice
+ * by a square root, so upgrades always help but clicking can't dwarf what buildings earn.
+ */
+export function workPower(g: Guild, p: Player, now: number) {
+  const power = (p.tool + 1) * (1 + 0.25 * g.projects[1].level);
+  return (3 * power + 0.5 * Math.sqrt(power) * p.rate) * multiplier(g, now);
+}
 
 const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 

@@ -62,7 +62,7 @@ function home({ g, p, now }: Panel) {
       `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it`,
     ),
     section(
-      `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — ×${p.tool + 2} work power`,
+      `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — stronger swings`,
       button('act:tool', `Upgrade · ${fmt(cost)}`, Style.Secondary, p.coins < cost),
     ),
     row(
