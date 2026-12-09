@@ -28,7 +28,10 @@ async function deliver(guild: DurableObjectStub<GuildDO>, appId: string, token: 
   if (edit) {
     const res = await send(`${edit.token}/messages/${edit.id}`, 'PATCH');
     if (res.ok) return;
-    console.warn('news edit failed, posting instead', res.status, await res.text());
+    console.warn('news edit failed', res.status, await res.text());
+    // Only a missing message or expired token needs a new message. Anything else (such as a rate
+    // limit during a burst) is skipped: the lines stay in the feed and appear with the next edit.
+    if (res.status !== 404 && res.status !== 401) return;
   }
   const res = await send(`${token}?wait=true`, 'POST');
   if (!res.ok) return console.warn('news not posted', res.status, await res.text());
