@@ -10,11 +10,14 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   building doubles its output.
 - Everything anyone earns fills the guild's **era** bar. Each new era doubles production for the whole
   server, forever, with no last era.
-- Donate coins to shared **projects**: the Guildhall (production), Forge (work power) and Beacon (rally
-  strength).
-- **Rally** the guild for a 15-minute server-wide boost, and claim a **daily bonus** that grows with
-  your streak.
-- From Era 5 the guild can vote to **ascend**: everyone restarts at Era 1, and the guild keeps stars
+- Donate coins to shared **projects**: the Guildhall (production), Forge (work power) and Beacon
+  (money printer strength).
+- Fire up the **money printer** for a 15-minute server-wide boost, and claim a **daily bonus** that
+  grows with your streak.
+- **YOLO** a share of your coins on a double-or-nothing. Half of every loss feeds the guild jackpot,
+  which any YOLO can hit; the biggest losers make the hall of shame.
+- Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail.
+- From Era 8 the guild can vote to **ascend**: everyone restarts at Era 1, and the guild keeps stars
   that boost production permanently.
 
 ## Development

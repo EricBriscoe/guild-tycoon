@@ -45,6 +45,7 @@ export default {
       userId: interaction.member.user.id,
       command: interaction.type === COMPONENT ? undefined : interaction.data.name,
       customId: interaction.data.custom_id,
+      target: interaction.data.values?.[0],
     });
     if (announcements.length) ctx.waitUntil(announce(interaction.application_id, interaction.token, announcements));
     return Response.json(response);

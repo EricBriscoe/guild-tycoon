@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  buyGen, buyTool, daily, eraName, fund, newGuild, newPlayer, rally, settle, tick, voteAscend, work,
+  buyGen, buyTool, daily, eraName, fund, heist, newGuild, newPlayer, rally, settle, tick, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderPanel, renderTop } from './ui.ts';
@@ -11,6 +11,8 @@ export interface GameRequest {
   /** Slash command name, or undefined for a component click. */
   command?: string;
   customId?: string;
+  /** User picked in the heist menu. */
+  target?: string;
 }
 export interface GameResponse {
   /** Discord interaction response. */
@@ -39,18 +41,19 @@ export class GuildDO extends DurableObject<Env> {
       );
     `);
     const saved = this.sql.exec<{ data: string }>('SELECT data FROM guild').toArray()[0];
-    this.g = saved ? JSON.parse(saved.data) : newGuild(Date.now());
+    this.g = { ...newGuild(Date.now()), ...(saved && JSON.parse(saved.data)) };
   }
 
-  interact({ userId, command, customId }: GameRequest): GameResponse {
+  interact({ userId, command, customId, target }: GameRequest): GameResponse {
     const g = this.g;
     const now = Date.now();
     const before = { era: g.era, ascensions: g.ascensions };
     tick(g, now);
 
-    const saved = this.sql.exec<{ data: string }>('SELECT data FROM players WHERE id = ?', userId).toArray()[0];
-    const p: Player = saved ? JSON.parse(saved.data) : newPlayer(g);
-    settle(g, p, now);
+    const p = this.load(userId) ?? newPlayer(g);
+    settle(g, p);
+    p.seen = now;
+    const who = `<@${userId}>`;
 
     const [kind, name, ...args] = (customId ?? 'nav:home:1').split(':');
     let view: View = 'home';
@@ -62,12 +65,20 @@ export class GuildDO extends DurableObject<Env> {
     } else if (kind === 'amt') {
       view = 'build';
       amount = parseAmount(name);
+    } else if (kind === 'heist') {
+      view = 'heist';
+      const mark = target && target !== userId ? this.load(target) : undefined;
+      if (mark) settle(g, mark);
+      result = target === userId
+        ? { notice: '🥷 You pat your own pockets. Nothing changes.' }
+        : heist(g, p, mark, now, Math.random(), who, `<@${target}>`);
+      if (mark) this.save(target!, mark);
     } else if (kind === 'act') {
-      const who = `<@${userId}>`;
       if (name === 'work') result = work(g, p, now, Math.random());
       else if (name === 'tool') result = buyTool(p);
       else if (name === 'daily') result = daily(g, p, now);
       else if (name === 'rally') result = rally(g, now, who);
+      else if (name === 'yolo') result = yolo(g, p, args[0], now, Math.random(), Math.random(), who);
       else if (name === 'buy') {
         view = 'build';
         amount = parseAmount(args[1]);
@@ -79,10 +90,7 @@ export class GuildDO extends DurableObject<Env> {
     }
 
     this.sql.exec('INSERT OR REPLACE INTO guild (id, data) VALUES (1, ?)', JSON.stringify(g));
-    this.sql.exec(
-      'INSERT OR REPLACE INTO players (id, run, earned, rate, idx, seen, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      userId, p.run, p.earned, p.rate, p.idx, p.seen, JSON.stringify(p),
-    );
+    this.save(userId, p);
 
     const announcements = result?.announce ? [result.announce] : [];
     if (g.ascensions === before.ascensions && g.era > before.era) {
@@ -95,10 +103,23 @@ export class GuildDO extends DurableObject<Env> {
     const data = renderPanel({
       view, amount, g, p, userId, now, notice: result?.notice,
       top: view === 'top' ? this.top() : [],
+      shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
       votesNeeded: view === 'guild' ? this.votesNeeded(now) : 0,
     });
     return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, announcements };
+  }
+
+  private load(id: string): Player | undefined {
+    const saved = this.sql.exec<{ data: string }>('SELECT data FROM players WHERE id = ?', id).toArray()[0];
+    return saved && { ...newPlayer(this.g), ...JSON.parse(saved.data) };
+  }
+
+  private save(id: string, p: Player) {
+    this.sql.exec(
+      'INSERT OR REPLACE INTO players (id, run, earned, rate, idx, seen, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id, p.run, p.earned, p.rate, p.idx, p.seen, JSON.stringify(p),
+    );
   }
 
   private count(query: string, ...bindings: number[]) {
@@ -116,6 +137,13 @@ export class GuildDO extends DurableObject<Env> {
       `SELECT id, earned + rate * (? - idx) AS earned, rate FROM players
        WHERE run = ? ORDER BY 2 DESC LIMIT 10`,
       this.g.idx, this.g.ascensions,
+    ).toArray();
+  }
+
+  private shame(): TopRow[] {
+    return this.sql.exec<TopRow & Record<string, SqlStorageValue>>(
+      `SELECT id, json_extract(data, '$.yoloLost') AS earned, rate FROM players
+       WHERE json_extract(data, '$.yoloLost') >= 1 ORDER BY 2 DESC LIMIT 3`,
     ).toArray();
   }
 }

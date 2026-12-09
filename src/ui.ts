@@ -5,7 +5,7 @@ import {
 } from './game.ts';
 import type { Guild, Player } from './game.ts';
 
-export type View = 'home' | 'build' | 'guild' | 'top';
+export type View = 'home' | 'build' | 'guild' | 'top' | 'heist';
 export type Amount = 1 | 10 | 'max';
 export interface TopRow { id: string; earned: number; rate: number }
 export interface Panel {
@@ -17,6 +17,8 @@ export interface Panel {
   now: number;
   notice?: string;
   top: TopRow[];
+  /** Biggest all-time YOLO losers. */
+  shame: TopRow[];
   members: number;
   votesNeeded: number;
 }
@@ -39,7 +41,7 @@ const bar = (fraction: number, width = 16) => {
 
 function header({ g, now }: Panel) {
   const goal = eraGoal(g.era);
-  const rallyLine = rallyActive(g, now) ? ` · 📣 Rally ×${rallyMult(g)} ends <t:${Math.ceil(g.rallyUntil / 1000)}:R>` : '';
+  const rallyLine = rallyActive(g, now) ? ` · 🖨️ Printer ×${rallyMult(g)} until <t:${Math.ceil(g.rallyUntil / 1000)}:R>` : '';
   return text(
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
@@ -53,7 +55,8 @@ function home({ g, p, now }: Panel) {
   return [
     text(
       `**Your workshop** — ${rankName(p.lifetime)}\n` +
-      `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing`,
+      `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
+      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it`,
     ),
     section(
       `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — ×${p.tool + 2} work power`,
@@ -62,7 +65,13 @@ function home({ g, p, now }: Panel) {
     row(
       button('act:work', '⚒️ Work', Style.Success),
       button('act:daily', p.dailyDay === day ? '🎁 Claimed' : '🎁 Daily bonus', Style.Primary, p.dailyDay === day),
-      button('act:rally', '📣 Rally the guild', Style.Danger, now < g.rallyReadyAt),
+      button('act:rally', '🖨️ Money printer', Style.Danger, now < g.rallyReadyAt),
+    ),
+    row(
+      button('act:yolo:10', '🎲 YOLO 10%', Style.Secondary, p.coins < 10),
+      button('act:yolo:50', '🎲 YOLO 50%', Style.Secondary, p.coins < 2),
+      button('act:yolo:all', '💀 All in', Style.Danger, p.coins < 1),
+      button('nav:heist:1', '🥷 Heist', Style.Secondary),
     ),
   ];
 }
@@ -109,6 +118,17 @@ function guild({ g, p, userId, members, votesNeeded }: Panel) {
   ];
 }
 
+function heist({ p, now }: Panel) {
+  return [
+    text(
+      `**🥷 Heist** · your 🪙 **${fmt(p.coins)}**\n` +
+      `Pick a mark. 40% of the time you take a tenth of their coins; otherwise you pay them a tenth of yours in bail.\n` +
+      `-# ${now < p.heistReadyAt ? `You're laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>.` : 'Everyone hears how it went.'}`,
+    ),
+    row({ type: 5, custom_id: 'heist', placeholder: 'Pick your mark', disabled: now < p.heistReadyAt }),
+  ];
+}
+
 export function leaderboard(top: TopRow[], mult: number) {
   if (!top.length) return '*Nobody has earned anything yet — be the first with `/tycoon`.*';
   const medals = ['🥇', '🥈', '🥉'];
@@ -118,8 +138,11 @@ export function leaderboard(top: TopRow[], mult: number) {
 }
 
 const VIEWS: Record<View, (panel: Panel) => object[]> = {
-  home, build, guild,
-  top: ({ top, g, now }) => [text(`**Top contributors this ascension**\n${leaderboard(top, multiplier(g, now))}`)],
+  home, build, guild, heist,
+  top: ({ top, shame, g, now }) => [
+    text(`**Top contributors this ascension**\n${leaderboard(top, multiplier(g, now))}`),
+    ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost to YOLO\n${shame.map((r) => `<@${r.id}> — ${fmt(r.earned)} 🪙`).join('\n')}`)] : []),
+  ],
 };
 const NAV: [View, string][] = [['home', '🏠 Home'], ['build', '🏗️ Build'], ['guild', '🏰 Guild'], ['top', '🏆 Top']];
 

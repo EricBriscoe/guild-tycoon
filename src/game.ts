@@ -18,6 +18,8 @@ export interface Guild {
   rallyReadyAt: number;
   votes: string[];
   lifetime: number;
+  /** Jackpot fed by lost YOLO bets. */
+  pot: number;
 }
 
 export interface Player {
@@ -34,6 +36,10 @@ export interface Player {
   dailyDay: number;
   streak: number;
   seen: number;
+  lastYolo: number;
+  yoloLost: number;
+  heistReadyAt: number;
+  shieldUntil: number;
 }
 
 export interface Result {
@@ -42,22 +48,22 @@ export interface Result {
 }
 
 export const GENERATORS = [
-  { name: 'Apprentice', emoji: '🧑‍🔧', cost: 15, rate: 0.1 },
-  { name: 'Lumber Camp', emoji: '🪓', cost: 100, rate: 1 },
-  { name: 'Mine', emoji: '⛏️', cost: 1_100, rate: 8 },
-  { name: 'Foundry', emoji: '🔥', cost: 12_000, rate: 47 },
-  { name: 'Factory', emoji: '🏭', cost: 130_000, rate: 260 },
-  { name: 'Railway', emoji: '🚂', cost: 1.4e6, rate: 1_400 },
-  { name: 'Airship Fleet', emoji: '🎈', cost: 2e7, rate: 7_800 },
-  { name: 'Arcane Engine', emoji: '🔮', cost: 3.3e8, rate: 44_000 },
+  { name: 'Unpaid Intern', emoji: '🧑‍💻', cost: 15, rate: 0.1 },
+  { name: 'Shitpost Farm', emoji: '🐸', cost: 100, rate: 1 },
+  { name: 'Meme Mine', emoji: '⛏️', cost: 1_100, rate: 8 },
+  { name: 'Copypasta Foundry', emoji: '🍝', cost: 12_000, rate: 47 },
+  { name: 'Spaghetti Factory', emoji: '🏭', cost: 130_000, rate: 260 },
+  { name: 'Hype Train', emoji: '🚂', cost: 1.4e6, rate: 1_400 },
+  { name: 'Stonk Exchange', emoji: '📈', cost: 2e7, rate: 7_800 },
+  { name: 'Money Printer', emoji: '🖨️', cost: 3.3e8, rate: 44_000 },
 ];
 const GEN_GROWTH = 1.15;
 export const MILESTONE = 25;
 
 export const PROJECTS = [
-  { name: 'Guildhall', emoji: '🏛️', effect: '+25% production per level', cost: 2_000, growth: 5 },
-  { name: 'Forge', emoji: '🔨', effect: '+100% work power per level', cost: 1_000, growth: 5 },
-  { name: 'Beacon', emoji: '🗼', effect: '+0.5× rally strength per level', cost: 10_000, growth: 6 },
+  { name: 'Guildhall', emoji: '🏛️', effect: '+25% production per level', cost: 2_000, growth: 8 },
+  { name: 'Forge', emoji: '🔨', effect: '+25% work power per level', cost: 1_000, growth: 8 },
+  { name: 'Beacon', emoji: '🗼', effect: '+0.5× rally strength per level', cost: 10_000, growth: 8 },
 ];
 
 const ERAS = [
@@ -65,13 +71,34 @@ const ERAS = [
   ['⚛️', 'Atomic'], ['💾', 'Digital'], ['🚀', 'Space'], ['🌟', 'Stellar'], ['🌌', 'Galactic'], ['🧿', 'Quantum'],
 ];
 const TOOLS = ['Bare Hands', 'Wooden Mallet', 'Iron Hammer', 'Steel Toolkit', 'Power Drill', 'Laser Cutter', 'Nanoforge'];
-const RANKS = ['Newcomer', 'Apprentice', 'Journeyman', 'Artisan', 'Master', 'Magnate', 'Tycoon', 'Legend'];
+const RANKS = ['Lurker', 'Shitposter', 'Memelord', 'Degenerate', 'Whale', 'Magnate', 'Tycoon', 'Legend'];
+const WORK_LINES = ['⚒️', '🐸 Posted a banger.', '⛏️ Mined some fresh memes.', '🍝 Untangled the spaghetti.', '📦 Shipped it.', '🧠 Big brain move.'];
+const CRIT_LINES = ['💥 **Lucky strike!**', '🚀 **To the moon!**', '🔥 **Your meme went viral!**', '💎 **Diamond hands paid off!**'];
+/** The Meme Hub's own emojis. */
+const EMOJI = {
+  jpow: '<:jpow:1037815325716131972>',
+  nfa: '<:nfa:1128462312332861461>',
+  huh: '<:huh:1103385408181645382>',
+  lost: '<:lost_homie:1202836143918415972>',
+};
 
 const WORK_COOLDOWN_MS = 1_000;
 const RALLY_MS = 15 * 60_000;
 const RALLY_COOLDOWN_MS = 2 * 3_600_000;
 const DAY_MS = 86_400_000;
-export const ASCEND_ERA = 5;
+const YOLO_COOLDOWN_MS = 10_000;
+const YOLO_WIN_CHANCE = 0.47;
+/** Bet fraction → chance to also hit the jackpot. */
+export const YOLO_BETS: Record<string, { fraction: number; jackpot: number }> = {
+  '10': { fraction: 0.1, jackpot: 0.01 },
+  '50': { fraction: 0.5, jackpot: 0.025 },
+  all: { fraction: 1, jackpot: 0.05 },
+};
+const HEIST_COOLDOWN_MS = 30 * 60_000;
+const HEIST_SHIELD_MS = 3_600_000;
+const HEIST_CHANCE = 0.4;
+export const ASCEND_ERA = 8;
+export const STAR_BONUS = 0.1;
 
 export const eraName = (era: number) => {
   const e = ERAS[era - 1];
@@ -82,12 +109,12 @@ export const toolName = (level: number) =>
 export const rankName = (lifetime: number) =>
   RANKS[Math.min(RANKS.length - 1, Math.floor(Math.log10(Math.max(1, lifetime)) / 2.5))];
 
-export const eraGoal = (era: number) => 5_000 * 6 ** (era - 1);
-export const starsFor = (era: number) => (era < ASCEND_ERA ? 0 : (era - ASCEND_ERA + 1) ** 2);
+export const eraGoal = (era: number) => 5_000 * 40 ** (era - 1);
+export const starsFor = (era: number) => (era < ASCEND_ERA ? 0 : (era - ASCEND_ERA + 2) ** 2);
 export const rallyMult = (g: Guild) => 2 + 0.5 * g.projects[2].level;
 export const rallyActive = (g: Guild, now: number) => now < g.rallyUntil;
 export const multiplier = (g: Guild, now: number) =>
-  2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * (1 + 0.1 * g.stars) * (rallyActive(g, now) ? rallyMult(g) : 1);
+  2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * (1 + STAR_BONUS * g.stars) * (rallyActive(g, now) ? rallyMult(g) : 1);
 
 export const toolCost = (level: number) => 200 * 12 ** level;
 export const projectCost = (i: number, level: number) => PROJECTS[i].cost * PROJECTS[i].growth ** level;
@@ -98,14 +125,14 @@ export const maxAffordable = (k: number, owned: number, coins: number) =>
   Math.max(0, Math.floor(Math.log((coins * (GEN_GROWTH - 1)) / (GENERATORS[k].cost * GEN_GROWTH ** owned) + 1) / Math.log(GEN_GROWTH) + 1e-9));
 export const baseRate = (gens: number[]) => gens.reduce((sum, count, k) => sum + count * genOutput(k, count), 0);
 export const workPower = (g: Guild, p: Player, now: number) =>
-  (1 + 0.5 * p.rate) * (p.tool + 1) * (1 + g.projects[1].level) * multiplier(g, now);
+  (3 + 0.1 * p.rate) * (p.tool + 1) * (1 + 0.25 * g.projects[1].level) * multiplier(g, now);
 
 const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 
 export function newGuild(now: number): Guild {
   return {
     era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
-    projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0,
+    projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0, pot: 0,
   };
 }
 
@@ -113,6 +140,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
+    lastYolo: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0,
   };
 }
 
@@ -150,7 +178,7 @@ export function tick(g: Guild, now: number) {
 }
 
 /** Credit a player's passive income since they last settled. Call after `tick`. */
-export function settle(g: Guild, p: Player, now: number) {
+export function settle(g: Guild, p: Player) {
   if (p.run !== g.ascensions) {
     Object.assign(p, { run: g.ascensions, coins: 0, earned: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0 });
   } else {
@@ -160,7 +188,6 @@ export function settle(g: Guild, p: Player, now: number) {
     p.lifetime += gain;
   }
   p.idx = g.idx;
-  p.seen = now;
 }
 
 /** Coins from an action (not passive income) count toward the era too. */
@@ -179,7 +206,8 @@ export function work(g: Guild, p: Player, now: number, roll: number): Result {
   const crit = roll < 0.04;
   const amount = workPower(g, p, now) * (crit ? 10 : 1);
   earn(g, p, amount);
-  return { notice: crit ? `💥 **Lucky strike!** +${fmt(amount)} 🪙` : `⚒️ +${fmt(amount)} 🪙` };
+  const lines = crit ? CRIT_LINES : WORK_LINES;
+  return { notice: `${lines[Math.floor(roll * 1e6) % lines.length]} +${fmt(amount)} 🪙` };
 }
 
 export function buyTool(p: Player): Result {
@@ -226,7 +254,7 @@ export function daily(g: Guild, p: Player, now: number): Result {
   if (p.dailyDay === day) return { notice: `🎁 Already claimed — next bonus <t:${(day + 1) * 86_400}:R>.` };
   p.streak = p.dailyDay === day - 1 ? p.streak + 1 : 1;
   p.dailyDay = day;
-  const amount = (300 + 900 * p.rate) * multiplier(g, now) * Math.min(p.streak, 7);
+  const amount = (300 + 300 * p.rate) * multiplier(g, now) * Math.min(p.streak, 7);
   earn(g, p, amount);
   return { notice: `🎁 Daily bonus: +${fmt(amount)} 🪙 (day ${p.streak} streak).` };
 }
@@ -236,8 +264,8 @@ export function rally(g: Guild, now: number, who: string): Result {
   g.rallyUntil = now + RALLY_MS;
   g.rallyReadyAt = now + RALLY_COOLDOWN_MS;
   return {
-    notice: '📣 You rallied the guild!',
-    announce: `📣 ${who} rallied the guild! **×${rallyMult(g)} production** for everyone, ending <t:${Math.ceil(g.rallyUntil / 1000)}:R>. Use \`/tycoon\` to cash in.`,
+    notice: '🖨️ Money printer go brrr.',
+    announce: `${EMOJI.jpow} ${who} fired up the money printer! **×${rallyMult(g)} production** for everyone, ending <t:${Math.ceil(g.rallyUntil / 1000)}:R>. Use \`/tycoon\` to cash in.`,
   };
 }
 
@@ -258,8 +286,62 @@ export function voteAscend(g: Guild, userId: string, needed: number, who: string
   });
   return {
     notice: `🌠 The guild ascended! +${stars} ⭐`,
-    announce: `🌠 **The guild has ascended** from the ${eraName(era)}! +${stars} ⭐ (now ${g.stars} — +${g.stars * 10}% production forever). Everyone starts fresh in the ${eraName(1)}.`,
+    announce: `🌠 **The guild has ascended** from the ${eraName(era)}! +${stars} ⭐ (now ${g.stars} — +${Math.round(g.stars * STAR_BONUS * 100)}% production forever). Everyone starts fresh in the ${eraName(1)}.`,
   };
+}
+
+/** Double-or-nothing on a share of your coins; half of every loss feeds the guild jackpot. */
+export function yolo(g: Guild, p: Player, size: string, now: number, roll: number, jackpotRoll: number, who: string): Result {
+  const { fraction, jackpot } = YOLO_BETS[size] ?? YOLO_BETS['10'];
+  if (now - p.lastYolo < YOLO_COOLDOWN_MS) return { notice: `🎲 The dealer is shuffling — try again <t:${Math.ceil((p.lastYolo + YOLO_COOLDOWN_MS) / 1000)}:R>.` };
+  const bet = p.coins * fraction;
+  if (bet < 1) return { notice: "🎲 You're too broke to gamble." };
+  p.lastYolo = now;
+  const win = roll < YOLO_WIN_CHANCE;
+  if (win) {
+    p.coins += bet;
+  } else {
+    p.coins -= bet;
+    p.yoloLost += bet;
+    g.pot += bet / 2;
+  }
+  const prize = jackpotRoll < jackpot ? Math.min(g.pot, bet * 50) : 0;
+  p.coins += prize;
+  g.pot -= prize;
+
+  const notable = fraction === 1 && bet >= eraGoal(g.era) / 1000;
+  let notice = win ? `🎲 **Stonks!** You won ${fmt(bet)} 🪙.` : `🎲 **Rekt.** You lost ${fmt(bet)} 🪙.`;
+  let announce: string | undefined;
+  if (notable) {
+    announce = win
+      ? `🚀 ${who} went **all in** with ${fmt(bet)} 🪙 and doubled it. ${EMOJI.nfa}`
+      : `💀 ${who} went **all in** with ${fmt(bet)} 🪙 and lost everything. ${EMOJI.lost}`;
+  }
+  if (prize >= 1) {
+    notice += ` 🎰 **JACKPOT!** +${fmt(prize)} 🪙`;
+    announce = `🎰 ${who} hit the **guild jackpot** for ${fmt(prize)} 🪙! ${EMOJI.nfa}`;
+  }
+  return { notice, announce };
+}
+
+/** Rob another player: a win takes a tenth of their coins, getting caught pays them bail. */
+export function heist(g: Guild, p: Player, target: Player | undefined, now: number, roll: number, who: string, victim: string): Result {
+  if (now < p.heistReadyAt) return { notice: `🥷 You're laying low — next heist <t:${Math.ceil(p.heistReadyAt / 1000)}:R>.` };
+  if (!target || target.run !== g.ascensions || target.coins < 100) return { notice: `🥷 ${victim} has nothing worth stealing.` };
+  if (now < target.shieldUntil) return { notice: `🚨 ${victim} is on high alert until <t:${Math.ceil(target.shieldUntil / 1000)}:t>.` };
+  p.heistReadyAt = now + HEIST_COOLDOWN_MS;
+  if (roll < HEIST_CHANCE) {
+    // Capped by the robber's own means so newcomers can't empty a whale.
+    const loot = Math.min(target.coins / 10, Math.max(100, p.coins, p.rate * multiplier(g, now) * 3600));
+    target.coins -= loot;
+    target.shieldUntil = now + HEIST_SHIELD_MS;
+    p.coins += loot;
+    return { notice: `🥷 Clean getaway: +${fmt(loot)} 🪙`, announce: `🥷 ${who} robbed ${victim} for **${fmt(loot)} 🪙** and got away with it.` };
+  }
+  const bail = p.coins / 10;
+  p.coins -= bail;
+  target.coins += bail;
+  return { notice: `🚨 Busted! You paid ${fmt(bail)} 🪙 bail.`, announce: `🚨 ${who} got caught robbing ${victim} and paid them ${fmt(bail)} 🪙 in bail. ${EMOJI.huh}` };
 }
 
 const SUFFIXES = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
