@@ -1,1124 +1,271 @@
-// Core game math and metadata for Tier 1 (sticks)
-import {
-  GAME_TIMING,
-  computeTierGoal,
-  TIER_3_RECIPES,
-  TIER_4_RECIPES,
-  PRODUCTION_SURPLUS,
-  CLICK_UPGRADES,
-  AXES as CFG_AXES,
-  PICKAXES as CFG_PICKAXES,
-  AUTOMATION as CFG_AUTOMATION,
-  AUTOMATION_T2 as CFG_AUTOMATION_T2,
-  AUTOMATION_T3_FORGE as CFG_AUTOMATION_T3_FORGE,
-  AUTOMATION_T3_WELD as CFG_AUTOMATION_T3_WELD,
-  AUTOMATION_T4_WHEEL as CFG_AUTOMATION_T4_WHEEL,
-  AUTOMATION_T4_BOILER as CFG_AUTOMATION_T4_BOILER,
-  AUTOMATION_T4_COACH as CFG_AUTOMATION_T4_COACH,
-  AUTOMATION_T4_LUMBERJACK as CFG_AUTOMATION_T4_LUMBERJACK,
-  AUTOMATION_T4_SMITHY as CFG_AUTOMATION_T4_SMITHY,
-  AUTOMATION_T4_MECHANIC as CFG_AUTOMATION_T4_MECHANIC
-} from './config.js';
-
-// Re-export shared config so UI and calculations reference the same source data
-export const AXES: ReadonlyArray<Axe> = CFG_AXES as any;
-export const PICKAXES: ReadonlyArray<Pickaxe> = CFG_PICKAXES as any;
-export const AUTOMATION: Record<string, AutomationType> = CFG_AUTOMATION as any;
-export const AUTOMATION_T2: Record<string, AutomationType> = CFG_AUTOMATION_T2 as any;
-export const AUTOMATION_T3_FORGE: Record<string, AutomationType> = CFG_AUTOMATION_T3_FORGE as any;
-export const AUTOMATION_T3_WELD: Record<string, AutomationType> = CFG_AUTOMATION_T3_WELD as any;
-export const AUTOMATION_T4_WHEEL: Record<string, AutomationType> = CFG_AUTOMATION_T4_WHEEL as any;
-export const AUTOMATION_T4_BOILER: Record<string, AutomationType> = CFG_AUTOMATION_T4_BOILER as any;
-export const AUTOMATION_T4_COACH: Record<string, AutomationType> = CFG_AUTOMATION_T4_COACH as any;
-export const AUTOMATION_T4_LUMBERJACK: Record<string, AutomationType> = CFG_AUTOMATION_T4_LUMBERJACK as any;
-export const AUTOMATION_T4_SMITHY: Record<string, AutomationType> = CFG_AUTOMATION_T4_SMITHY as any;
-export const AUTOMATION_T4_MECHANIC: Record<string, AutomationType> = CFG_AUTOMATION_T4_MECHANIC as any;
-
-export interface Axe {
-  key: string;
-  name: string;
-  level: number;
-  clickPower: number;
-  cost: number;
-}
-
-export interface AutomationType {
-  key: string;
-  name: string;
-  baseRate: number;
-  baseCost: number;
-  growth: number;
-}
-
-export interface Automation {
-  lumberjacks: number;
-  foremen: number;
-  loggingCamps: number;
-  sawmills: number;
-  arcaneGrove: number;
-}
-
-// Tier 2
-export interface Pickaxe {
-  key: string;
-  name: string;
-  level: number;
-  clickPower: number;
-  cost: number;
-}
-
-export interface MiningAutomation {
-  miners: number;
-  smelters: number;
-  foundries: number;
-  beamMills: number;
-  arcaneForge: number;
-}
-
-export interface User {
-  sticks: number;
-  axeLevel: number;
-  clickPower: number;
-  automation: Automation;
-  // Tier 2 state
-  beams: number;
-  pickaxeLevel: number;
-  pickClickPower: number;
-  automation2: MiningAutomation;
-  rates: {
-    sticksPerSec: number;
-    beamsPerSec: number;
-    pipesPerSec?: number;
-    boxesPerSec?: number;
-    woodPerSec?: number;
-    steelPerSec?: number;
-    wheelsPerSec?: number;
-    boilersPerSec?: number;
-    cabinsPerSec?: number;
-    trainsPerSec?: number;
-  };
-  lastTick: number;
-  lastChopAt: number; // timestamp ms for manual chop cooldown
-  lifetimeContributed: number; // total contributed to guild
-  contributedT1?: number; // per-tier contributions
-  contributedT2?: number;
-  // Tier 3 state
-  role3?: 'forger' | 'welder' | null;
-  automation3?: {
-    // Forgers
-    forge1?: number; // Pipe Foundry
-    forge2?: number; // Alloy Smelter
-    forge3?: number; // Extrusion Press
-    forge4?: number; // Annealing Oven
-    forge5?: number; // Coating Line
-    // Welders
-    weld1?: number; // Welding Rig
-    weld2?: number; // Assembly Jig
-    weld3?: number; // Robotic Welder
-    weld4?: number; // Bracing Station
-    weld5?: number; // Finishing Line
-  };
-  contributedT3?: number;
-  // Tier 3: welder passive toggle
-  weldPassiveEnabled?: boolean;
-  // Tier 3: individual production tracking
-  pipesProduced?: number;
-    boxesProduced?: number;
-  // Tier 4 state
-  role4?: 'wheelwright' | 'boilermaker' | 'coachbuilder' | 'mechanic' | 'smithy' | 'lumberjack' | null;
-  automation4?: {
-    // Wheelwright automations
-    wh1?: number; wh2?: number; wh3?: number; wh4?: number; wh5?: number;
-    // Boilermaker automations
-    bl1?: number; bl2?: number; bl3?: number; bl4?: number; bl5?: number;
-    // Coachbuilder automations
-    cb1?: number; cb2?: number; cb3?: number; cb4?: number; cb5?: number;
-    // Train Assembler automations
-    ta1?: number; ta2?: number; ta3?: number; ta4?: number; ta5?: number;
-    // Smithy automations
-    sm1?: number; sm2?: number; sm3?: number; sm4?: number; sm5?: number;
-    // Lumberjack automations
-    lj1?: number; lj2?: number; lj3?: number; lj4?: number; lj5?: number;
-  };
-  // Tier 4: consumer passive toggles
-  wheelPassiveEnabled?: boolean;
-  boilerPassiveEnabled?: boolean;
-  coachPassiveEnabled?: boolean;
-  mechPassiveEnabled?: boolean;
-  prestigeMvpAwards?: number;
-  contributedT4?: number;
-  wheelsProduced?: number;
-  boilersProduced?: number;
-  cabinsProduced?: number;
-  woodProduced?: number;
-  steelProduced?: number;
-  trainsProduced?: number;
-}
+// Pure game rules. No I/O: everything takes state and a timestamp.
+//
+// Production is accounted lazily with a guild-wide index: `guild.idx` is the
+// integral of the guild multiplier over time, so a player who last settled at
+// `player.idx` has earned `player.rate * (guild.idx - player.idx)` since.
 
 export interface Guild {
-  totals: {
-    sticks: number;
-    beams: number;
-    pipes?: number;
-    boxes?: number;
-    wood?: number;
-    steel?: number;
-    wheels?: number;
-    boilers?: number;
-    cabins?: number;
-    trains?: number;
+  era: number;
+  progress: number;
+  stars: number;
+  ascensions: number;
+  idx: number;
+  lastTick: number;
+  /** Sum of every player's base rate. */
+  rate: number;
+  projects: { level: number; funded: number }[];
+  rallyUntil: number;
+  rallyReadyAt: number;
+  votes: string[];
+  lifetime: number;
+}
+
+export interface Player {
+  /** Ascension count this player's progress belongs to. */
+  run: number;
+  coins: number;
+  earned: number;
+  lifetime: number;
+  gens: number[];
+  tool: number;
+  rate: number;
+  idx: number;
+  lastWork: number;
+  dailyDay: number;
+  streak: number;
+  seen: number;
+}
+
+export interface Result {
+  notice: string;
+  announce?: string;
+}
+
+export const GENERATORS = [
+  { name: 'Apprentice', emoji: '🧑‍🔧', cost: 15, rate: 0.1 },
+  { name: 'Lumber Camp', emoji: '🪓', cost: 100, rate: 1 },
+  { name: 'Mine', emoji: '⛏️', cost: 1_100, rate: 8 },
+  { name: 'Foundry', emoji: '🔥', cost: 12_000, rate: 47 },
+  { name: 'Factory', emoji: '🏭', cost: 130_000, rate: 260 },
+  { name: 'Railway', emoji: '🚂', cost: 1.4e6, rate: 1_400 },
+  { name: 'Airship Fleet', emoji: '🎈', cost: 2e7, rate: 7_800 },
+  { name: 'Arcane Engine', emoji: '🔮', cost: 3.3e8, rate: 44_000 },
+];
+const GEN_GROWTH = 1.15;
+export const MILESTONE = 25;
+
+export const PROJECTS = [
+  { name: 'Guildhall', emoji: '🏛️', effect: '+25% production per level', cost: 2_000, growth: 5 },
+  { name: 'Forge', emoji: '🔨', effect: '+100% work power per level', cost: 1_000, growth: 5 },
+  { name: 'Beacon', emoji: '🗼', effect: '+0.5× rally strength per level', cost: 10_000, growth: 6 },
+];
+
+const ERAS = [
+  ['🪵', 'Stick'], ['🪨', 'Stone'], ['🥉', 'Bronze'], ['⚒️', 'Iron'], ['🚂', 'Steam'], ['💡', 'Electric'],
+  ['⚛️', 'Atomic'], ['💾', 'Digital'], ['🚀', 'Space'], ['🌟', 'Stellar'], ['🌌', 'Galactic'], ['🧿', 'Quantum'],
+];
+const TOOLS = ['Bare Hands', 'Wooden Mallet', 'Iron Hammer', 'Steel Toolkit', 'Power Drill', 'Laser Cutter', 'Nanoforge'];
+const RANKS = ['Newcomer', 'Apprentice', 'Journeyman', 'Artisan', 'Master', 'Magnate', 'Tycoon', 'Legend'];
+
+const WORK_COOLDOWN_MS = 1_000;
+const RALLY_MS = 15 * 60_000;
+const RALLY_COOLDOWN_MS = 2 * 3_600_000;
+const DAY_MS = 86_400_000;
+export const ASCEND_ERA = 5;
+
+export const eraName = (era: number) => {
+  const e = ERAS[era - 1];
+  return e ? `${e[0]} ${e[1]} Age` : `♾️ Transcendent Age ${era - ERAS.length}`;
+};
+export const toolName = (level: number) =>
+  TOOLS[level] ?? `${TOOLS[TOOLS.length - 1]} +${level - TOOLS.length + 1}`;
+export const rankName = (lifetime: number) =>
+  RANKS[Math.min(RANKS.length - 1, Math.floor(Math.log10(Math.max(1, lifetime)) / 2.5))];
+
+export const eraGoal = (era: number) => 5_000 * 6 ** (era - 1);
+export const starsFor = (era: number) => (era < ASCEND_ERA ? 0 : (era - ASCEND_ERA + 1) ** 2);
+export const rallyMult = (g: Guild) => 2 + 0.5 * g.projects[2].level;
+export const rallyActive = (g: Guild, now: number) => now < g.rallyUntil;
+export const multiplier = (g: Guild, now: number) =>
+  2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * (1 + 0.1 * g.stars) * (rallyActive(g, now) ? rallyMult(g) : 1);
+
+export const toolCost = (level: number) => 200 * 12 ** level;
+export const projectCost = (i: number, level: number) => PROJECTS[i].cost * PROJECTS[i].growth ** level;
+export const genOutput = (k: number, count: number) => GENERATORS[k].rate * 2 ** Math.floor(count / MILESTONE);
+export const genCost = (k: number, owned: number, n: number) =>
+  (GENERATORS[k].cost * GEN_GROWTH ** owned * (GEN_GROWTH ** n - 1)) / (GEN_GROWTH - 1);
+export const maxAffordable = (k: number, owned: number, coins: number) =>
+  Math.max(0, Math.floor(Math.log((coins * (GEN_GROWTH - 1)) / (GENERATORS[k].cost * GEN_GROWTH ** owned) + 1) / Math.log(GEN_GROWTH) + 1e-9));
+export const baseRate = (gens: number[]) => gens.reduce((sum, count, k) => sum + count * genOutput(k, count), 0);
+export const workPower = (g: Guild, p: Player, now: number) =>
+  (1 + 0.5 * p.rate) * (p.tool + 1) * (1 + g.projects[1].level) * multiplier(g, now);
+
+const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
+
+export function newGuild(now: number): Guild {
+  return {
+    era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
+    projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0,
   };
-  // Shared Tier 3+ inventory
-  inventory?: {
-    sticks?: number;
-    beams?: number;
-    pipes: number;
-    boxes: number;
-    wood?: number;
-    steel?: number;
-    wheels?: number;
-    boilers?: number;
-    cabins?: number;
-    trains?: number;
+}
+
+export function newPlayer(g: Guild): Player {
+  return {
+    run: g.ascensions, coins: 0, earned: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
+    rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
   };
-  tierProgress: number;
-  tierGoal: number;
-  // 1 = Sticks, 2 = Iron Beams
-  widgetTier?: number;
-  // Shared tool levels per tier
-  axeLevel?: number;
-  pickaxeLevel?: number;
-  // Tier 3 shared click upgrades per role
-  t3ForgerClickLevel?: number;
-  t3WelderClickLevel?: number;
-  // Tier 4 shared click upgrades per role
-  t4LumberjackClickLevel?: number;
-  t4SmithyClickLevel?: number;
-  t4WheelwrightClickLevel?: number;
-  t4BoilermakerClickLevel?: number;
-  t4CoachbuilderClickLevel?: number;
-  t4MechanicClickLevel?: number;
-  // Prestige system
-  prestigePoints?: number;
 }
 
-// Typed role helpers
-export type Tier3Role = 'forger' | 'welder' | null;
-export type Tier4Role = 'lumberjack' | 'smithy' | 'wheelwright' | 'boilermaker' | 'coachbuilder' | 'mechanic' | null;
-
-export function getRole3(user: User): Tier3Role {
-  return ((user as any).role3 || null) as Tier3Role;
-}
-export function getRole4(user: User): Tier4Role {
-  return ((user as any).role4 || null) as Tier4Role;
-}
-
-// Inventory accessor
-export function getGuildInventory(guild: Guild): {
-  sticks: number; beams: number; pipes: number; boxes: number; wood: number; steel: number; wheels: number; boilers: number; cabins: number; trains: number;
-} {
-  const inv = ((guild as any).inventory ||= { sticks: 0, beams: 0, pipes: 0, boxes: 0, wood: 0, steel: 0, wheels: 0, boilers: 0, cabins: 0, trains: 0 });
-  inv.sticks ||= 0; inv.beams ||= 0; inv.pipes ||= 0; inv.boxes ||= 0; inv.wood ||= 0; inv.steel ||= 0; inv.wheels ||= 0; inv.boilers ||= 0; inv.cabins ||= 0; inv.trains ||= 0;
-  return inv as any;
-}
-
-// AXES and Tier 1 AUTOMATION are sourced from config.ts
-
-// Tier 2 tools and automation
-// PICKAXES and Tier 2 AUTOMATION are sourced from config.ts
-
-// Unified manual click power progression used by higher tiers (levels 0..5)
-// Matches Tier 1/2 tool clickPower sequence: 1, 3, 8, 20, 60, 200
-export const CLICK_POWER_BY_LEVEL: Readonly<number[]> = [1, 3, 8, 20, 60, 200] as const;
-export function clickPowerByLevel(level: number): number {
-  const idx = Math.max(0, Math.min(CLICK_POWER_BY_LEVEL.length - 1, level|0));
-  return CLICK_POWER_BY_LEVEL[idx];
-}
-
-export function getNextAxe(level: number): Axe | null {
-  return AXES.find(a => a.level === level + 1) || null;
-}
-
-export function axeByLevel(level: number): Axe {
-  return AXES.find(a => a.level === level) || AXES[0];
-}
-
-export function getNextPick(level: number): Pickaxe | null {
-  return PICKAXES.find(a => a.level === level + 1) || null;
-}
-
-export function pickByLevel(level: number): Pickaxe {
-  return PICKAXES.find(a => a.level === level) || PICKAXES[0];
-}
-
-// Manual collection: 12x longer cooldown and 12x payout
-export const CHOP_COOLDOWN_MS = GAME_TIMING.CHOP_COOLDOWN_MS;
-export const CHOP_REWARD_MULTIPLIER = GAME_TIMING.CHOP_REWARD_MULTIPLIER;
-
-export function automationCost(def: AutomationType, owned: number, user?: User): number {
-  const baseCost = Math.floor(def.baseCost * Math.pow(def.growth, owned));
-  if (user?.prestigeMvpAwards) {
-    return Math.floor(baseCost * Math.pow(0.99, user.prestigeMvpAwards));
+function checkEra(g: Guild) {
+  while (g.progress >= eraGoal(g.era)) {
+    g.progress -= eraGoal(g.era);
+    g.era++;
   }
-  return baseCost;
 }
 
-export function canAfford(sticks: number, cost: number): boolean {
-  return sticks + 1e-6 >= cost;
-}
-
-export function totalAutomationRate(automation: Automation): number {
-  let r = 0;
-  r += automation.lumberjacks * AUTOMATION.lumberjack.baseRate;
-  r += automation.foremen * AUTOMATION.foreman.baseRate;
-  r += automation.loggingCamps * AUTOMATION.loggingCamp.baseRate;
-  r += automation.sawmills * AUTOMATION.sawmill.baseRate;
-  r += automation.arcaneGrove * AUTOMATION.arcaneGrove.baseRate;
-  return r;
-}
-
-export function totalAutomationRateT2(automation: MiningAutomation): number {
-  let r = 0;
-  r += automation.miners * AUTOMATION_T2.miner.baseRate;
-  r += automation.smelters * AUTOMATION_T2.smelter.baseRate;
-  r += automation.foundries * AUTOMATION_T2.foundry.baseRate;
-  r += automation.beamMills * AUTOMATION_T2.beamMill.baseRate;
-  r += automation.arcaneForge * AUTOMATION_T2.arcaneForge.baseRate;
-  return r;
-}
-
-export function applyPassiveTicks(user: User, tier: number, now: number = Date.now()): number {
-  const dt = Math.max(0, (now - (user.lastTick || now)) / 1000);
-  let gained = 0;
-  if (tier === 1) {
-    const rate = totalAutomationRate(user.automation);
-    gained = rate * dt;
-    // Do not store personal currency; guild inventory is the single source of truth
-    user.rates.sticksPerSec = rate;
-  } else if (tier === 2) {
-    const rate = totalAutomationRateT2(user.automation2);
-    gained = rate * dt;
-    // Do not store personal currency; guild inventory is the single source of truth
-    user.rates.beamsPerSec = rate;
-  }
-  user.lastTick = now;
-  return gained;
-}
-
-export function clickChop(guild: Guild, user: User, tier: number, now: number = Date.now()): { ok: true; gained: number } | { ok: false; reason: string; remainingMs: number } {
-  const last = user.lastChopAt || 0;
-  const remaining = Math.max(0, (last + CHOP_COOLDOWN_MS) - now);
-  if (remaining > 0) {
-    return { ok: false, reason: 'Cooldown', remainingMs: remaining };
-  }
-  let amount = 0;
-  if (tier === 1) {
-    const lvl = ((guild as any).axeLevel || 0) as number;
-    const axe = axeByLevel(lvl);
-    amount = axe.clickPower * CHOP_REWARD_MULTIPLIER;
-    // Do not store personal currency; guild inventory is the single source of truth
-  } else if (tier === 2) {
-    const lvl = ((guild as any).pickaxeLevel || 0) as number;
-    const pick = pickByLevel(lvl);
-    amount = pick.clickPower * CHOP_REWARD_MULTIPLIER;
-    // Do not store personal currency; guild inventory is the single source of truth
-  }
-  user.lastChopAt = now;
-  return { ok: true, gained: amount };
-}
-
-export function tryBuyAxeShared(guild: Guild): { ok: boolean; reason?: string; next?: Axe } {
-  const lvl = ((guild as any).axeLevel || 0) as number;
-  const next = getNextAxe(lvl);
-  if (!next) return { ok: false, reason: 'Max axe reached' };
-  (guild as any).inventory = (guild as any).inventory || { sticks: 0, beams: 0, pipes: 0, boxes: 0 };
-  const inv = (guild as any).inventory.sticks || 0;
-  if (!canAfford(inv, next.cost)) return { ok: false, reason: 'Not enough sticks (guild)' };
-  (guild as any).inventory.sticks = inv - next.cost;
-  (guild as any).axeLevel = next.level;
-  // Recompute progress from shared inventory for current tier
-  if (((guild as any).widgetTier || 1) === 1) {
-    const invNow = ((guild as any).inventory?.sticks || 0);
-    (guild as any).tierProgress = Math.min(guild.tierGoal, invNow);
-  }
-  return { ok: true, next };
-}
-
-export function tryBuyPickShared(guild: Guild): { ok: boolean; reason?: string; next?: Pickaxe } {
-  const lvl = ((guild as any).pickaxeLevel || 0) as number;
-  const next = getNextPick(lvl);
-  if (!next) return { ok: false, reason: 'Max pickaxe reached' };
-  (guild as any).inventory = (guild as any).inventory || { sticks: 0, beams: 0, pipes: 0, boxes: 0 };
-  const inv = (guild as any).inventory.beams || 0;
-  if (!canAfford(inv, next.cost)) return { ok: false, reason: 'Not enough beams (guild)' };
-  (guild as any).inventory.beams = inv - next.cost;
-  (guild as any).pickaxeLevel = next.level;
-  // Recompute progress from shared inventory for current tier
-  if (((guild as any).widgetTier || 1) === 2) {
-    const invNow = ((guild as any).inventory?.beams || 0);
-    (guild as any).tierProgress = Math.min(guild.tierGoal, invNow);
-  }
-  return { ok: true, next };
-}
-
-export function tryBuyAutomation(guild: Guild, user: User, kind: string, tier: number): { ok: boolean; reason?: string; def?: AutomationType; newOwned?: number; cost?: number } {
-  if (tier === 1) {
-    const def = AUTOMATION[kind];
-    if (!def) return { ok: false, reason: 'Invalid automation kind' };
-    const owned = user.automation[def.key as keyof Automation] || 0;
-    const cost = automationCost(def, owned, user);
-    (guild as any).inventory = (guild as any).inventory || { sticks: 0, beams: 0, pipes: 0, boxes: 0 };
-    const inv = (guild as any).inventory.sticks || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough sticks (guild)' };
-    (guild as any).inventory.sticks = inv - cost;
-    (user.automation as any)[def.key] = owned + 1;
-    user.rates.sticksPerSec = totalAutomationRate(user.automation);
-    if (((guild as any).widgetTier || 1) === 1) {
-      const invNow = ((guild as any).inventory?.sticks || 0);
-      (guild as any).tierProgress = Math.min(guild.tierGoal, invNow);
+/** Advance guild production to `now`, splitting the interval wherever the multiplier changes. */
+export function tick(g: Guild, now: number) {
+  let t = g.lastTick;
+  while (t < now) {
+    const mult = multiplier(g, t);
+    const end = t < g.rallyUntil && g.rallyUntil < now ? g.rallyUntil : now;
+    const perSec = g.rate * mult;
+    const secs = (end - t) / 1000;
+    const need = eraGoal(g.era) - g.progress;
+    if (perSec * secs >= need) {
+      const used = need / perSec;
+      g.idx += mult * used;
+      g.lifetime += need;
+      g.progress = eraGoal(g.era);
+      checkEra(g);
+      t += used * 1000;
+    } else {
+      g.idx += mult * secs;
+      g.progress += perSec * secs;
+      g.lifetime += perSec * secs;
+      t = end;
     }
-    return { ok: true, def, newOwned: owned + 1, cost };
+  }
+  g.lastTick = now;
+}
+
+/** Credit a player's passive income since they last settled. Call after `tick`. */
+export function settle(g: Guild, p: Player, now: number) {
+  if (p.run !== g.ascensions) {
+    Object.assign(p, { run: g.ascensions, coins: 0, earned: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0 });
   } else {
-    const def = AUTOMATION_T2[kind];
-    if (!def) return { ok: false, reason: 'Invalid automation kind' };
-    const owned = (user.automation2 as any)[def.key] || 0;
-    const cost = automationCost(def, owned, user);
-    (guild as any).inventory = (guild as any).inventory || { sticks: 0, beams: 0, pipes: 0, boxes: 0 };
-    const inv = (guild as any).inventory.beams || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough beams (guild)' };
-    (guild as any).inventory.beams = inv - cost;
-    (user.automation2 as any)[def.key] = owned + 1;
-    user.rates.beamsPerSec = totalAutomationRateT2(user.automation2);
-    if (((guild as any).widgetTier || 1) === 2) {
-      const invNow = ((guild as any).inventory?.beams || 0);
-      (guild as any).tierProgress = Math.min(guild.tierGoal, invNow);
-    }
-    return { ok: true, def, newOwned: owned + 1, cost };
+    const gain = p.rate * (g.idx - p.idx);
+    p.coins += gain;
+    p.earned += gain;
+    p.lifetime += gain;
   }
+  p.idx = g.idx;
+  p.seen = now;
 }
 
-export function applyGuildProgress(guild: Guild, added: number, tier: number): { tierUp: boolean } {
-  const before = guild.tierProgress;
-  if (tier === 1) {
-    guild.totals.sticks += added;
-    (guild as any).inventory = (guild as any).inventory || { sticks: 0, beams: 0, pipes: 0, boxes: 0 };
-    (guild as any).inventory.sticks = ((guild as any).inventory.sticks || 0) + added;
-  } else if (tier === 2) {
-    guild.totals.beams += added;
-    (guild as any).inventory = (guild as any).inventory || { sticks: 0, beams: 0, pipes: 0, boxes: 0 };
-    (guild as any).inventory.beams = ((guild as any).inventory.beams || 0) + added;
+/** Coins from an action (not passive income) count toward the era too. */
+function earn(g: Guild, p: Player, amount: number) {
+  p.coins += amount;
+  p.earned += amount;
+  p.lifetime += amount;
+  g.progress += amount;
+  g.lifetime += amount;
+  checkEra(g);
+}
+
+export function work(g: Guild, p: Player, now: number, roll: number): Result {
+  if (now - p.lastWork < WORK_COOLDOWN_MS) return { notice: '⏳ Catch your breath — one swing per second.' };
+  p.lastWork = now;
+  const crit = roll < 0.04;
+  const amount = workPower(g, p, now) * (crit ? 10 : 1);
+  earn(g, p, amount);
+  return { notice: crit ? `💥 **Lucky strike!** +${fmt(amount)} 🪙` : `⚒️ +${fmt(amount)} 🪙` };
+}
+
+export function buyTool(p: Player): Result {
+  const cost = toolCost(p.tool);
+  if (p.coins < cost) return { notice: `❌ You need ${fmt(cost)} 🪙 for that.` };
+  p.coins -= cost;
+  p.tool++;
+  return { notice: `🧰 Upgraded to **${toolName(p.tool)}**.` };
+}
+
+export function buyGen(g: Guild, p: Player, k: number, amount: number | 'max'): Result {
+  const gen = GENERATORS[k];
+  if (!gen) return { notice: '❌ Unknown building.' };
+  const n = amount === 'max' ? maxAffordable(k, p.gens[k], p.coins) : amount;
+  const cost = genCost(k, p.gens[k], n);
+  if (n < 1 || p.coins < cost) return { notice: `❌ You can't afford that ${gen.name} yet.` };
+  p.coins -= cost;
+  p.gens[k] += n;
+  const rate = baseRate(p.gens);
+  g.rate += rate - p.rate;
+  p.rate = rate;
+  return { notice: `${gen.emoji} Bought **${n}× ${gen.name}** for ${fmt(cost)} 🪙.` };
+}
+
+export function fund(g: Guild, p: Player, i: number, who: string): Result {
+  const project = g.projects[i];
+  if (!project) return { notice: '❌ Unknown project.' };
+  const amount = Math.min(p.coins, projectCost(i, project.level) - project.funded);
+  if (amount < 1) return { notice: '❌ You have nothing to donate.' };
+  p.coins -= amount;
+  project.funded += amount;
+  const notice = `🤝 Donated ${fmt(amount)} 🪙 to the ${PROJECTS[i].name}.`;
+  if (project.funded < projectCost(i, project.level)) return { notice };
+  project.level++;
+  project.funded = 0;
+  return {
+    notice,
+    announce: `${PROJECTS[i].emoji} ${who} finished funding the guild **${PROJECTS[i].name}** — now level ${project.level} (${PROJECTS[i].effect}).`,
+  };
+}
+
+export function daily(g: Guild, p: Player, now: number): Result {
+  const day = Math.floor(now / DAY_MS);
+  if (p.dailyDay === day) return { notice: `🎁 Already claimed — next bonus <t:${(day + 1) * 86_400}:R>.` };
+  p.streak = p.dailyDay === day - 1 ? p.streak + 1 : 1;
+  p.dailyDay = day;
+  const amount = (300 + 900 * p.rate) * multiplier(g, now) * Math.min(p.streak, 7);
+  earn(g, p, amount);
+  return { notice: `🎁 Daily bonus: +${fmt(amount)} 🪙 (day ${p.streak} streak).` };
+}
+
+export function rally(g: Guild, now: number, who: string): Result {
+  if (now < g.rallyReadyAt) return { notice: `📣 The guild is still recovering — rally again <t:${Math.ceil(g.rallyReadyAt / 1000)}:R>.` };
+  g.rallyUntil = now + RALLY_MS;
+  g.rallyReadyAt = now + RALLY_COOLDOWN_MS;
+  return {
+    notice: '📣 You rallied the guild!',
+    announce: `📣 ${who} rallied the guild! **×${rallyMult(g)} production** for everyone, ending <t:${Math.ceil(g.rallyUntil / 1000)}:R>. Use \`/tycoon\` to cash in.`,
+  };
+}
+
+/** Toggle a vote; the guild ascends once `needed` members agree. */
+export function voteAscend(g: Guild, userId: string, needed: number, who: string): Result {
+  const stars = starsFor(g.era);
+  if (!stars) return { notice: `❌ Ascension unlocks at Era ${ASCEND_ERA}.` };
+  if (g.votes.includes(userId)) {
+    g.votes = g.votes.filter((id) => id !== userId);
+    return { notice: '🗳️ Vote withdrawn.' };
   }
-  // Make progress reflect current shared inventory (spending can reduce progress)
-  const tierNow = (guild as any).widgetTier || 1;
-  if (tierNow === 1) {
-    const inv = ((guild as any).inventory?.sticks || 0);
-    guild.tierProgress = Math.min(guild.tierGoal, inv);
-  } else if (tierNow === 2) {
-    const inv = ((guild as any).inventory?.beams || 0);
-    guild.tierProgress = Math.min(guild.tierGoal, inv);
-  }
-  // No longer auto-advance on reaching goal; advancement happens via button
-  return { tierUp: false };
+  g.votes.push(userId);
+  if (g.votes.length < needed) return { notice: `🗳️ Vote cast (${g.votes.length}/${needed}).`, announce: `🗳️ ${who} voted to **ascend** the guild (${g.votes.length}/${needed}) for +${stars} ⭐. Vote in \`/tycoon\` → Guild.` };
+  const era = g.era;
+  Object.assign(g, {
+    stars: g.stars + stars, ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0,
+    projects: freshProjects(), votes: [],
+  });
+  return {
+    notice: `🌠 The guild ascended! +${stars} ⭐`,
+    announce: `🌠 **The guild has ascended** from the ${eraName(era)}! +${stars} ⭐ (now ${g.stars} — +${g.stars * 10}% production forever). Everyone starts fresh in the ${eraName(1)}.`,
+  };
 }
 
-// Advance to the next tier only when explicitly triggered by the user.
-// Supports advancing 1->2, 2->3, 3->4, and 4->prestige when progress goal is met.
-export function advanceTierIfReady(guild: Guild): { tierUp: boolean } {
-  const currentTier = (guild as any).widgetTier || 1;
-  const prestigePoints = (guild as any).prestigePoints || 0;
-  if (currentTier === 1 && guild.tierProgress >= guild.tierGoal) {
-    (guild as any).widgetTier = 2;
-    guild.tierProgress = 0;
-    guild.tierGoal = computeTierGoal(2, prestigePoints);
-    return { tierUp: true };
-  } else if (currentTier === 2 && guild.tierProgress >= guild.tierGoal) {
-    (guild as any).widgetTier = 3;
-    guild.tierProgress = 0;
-    guild.tierGoal = computeTierGoal(3, prestigePoints);
-    return { tierUp: true };
-  } else if (currentTier === 3 && guild.tierProgress >= guild.tierGoal) {
-    (guild as any).widgetTier = 4;
-    guild.tierProgress = 0;
-    guild.tierGoal = computeTierGoal(4, prestigePoints);
-    return { tierUp: true };
-  } else if (currentTier === 4 && guild.tierProgress >= guild.tierGoal) {
-    // Prestige: reset to tier 1 but add prestige point
-    const updatedPrestige = prestigePoints + 1;
-    (guild as any).prestigePoints = updatedPrestige;
-    (guild as any).widgetTier = 1;
-    guild.tierProgress = 0;
-    guild.tierGoal = computeTierGoal(1, updatedPrestige);
-    return { tierUp: true };
-  }
-  return { tierUp: false };
-}
-
-// Tier 3: Steel Pipes (forgers) and Steel Boxes (welders)
-export const T3_PIPE_PER_BOX = TIER_3_RECIPES.PIPES_PER_BOX; // from config
-
-// Tier 3 Shared Click Upgrades (per-role, guild-shared)
-export const T3_CLICK_LEVEL_MAX = 5 as const;
-
-// Tier 3 Click Upgrade Names (level 0..5; 5 is Mythic)
-export const T3_FORGER_CLICK_NAMES = [
-  'Bare Tongs',
-  'Bronze Hammer',
-  'Iron Hammer',
-  'Steel Anvil',
-  'Arcane Forge',
-  'Mythic Forge'
-] as const;
-export const T3_WELDER_CLICK_NAMES = [
-  'Bare Torch',
-  'Arc Torch',
-  'Precision Jig',
-  'Robotic Arm',
-  'Flux Core Rig',
-  'Mythic Welder'
-] as const;
-
-export function t3ClickUpgradeName(role: 'forger' | 'welder', level: number): string {
-  const idx = Math.max(0, Math.min(5, level));
-  return role === 'forger' ? T3_FORGER_CLICK_NAMES[idx] : T3_WELDER_CLICK_NAMES[idx];
-}
-
-// Tier 4 Click Upgrade Names per role (0..5; 5 is Mythic)
-export const T4_LUMBERJACK_CLICK_NAMES = [
-  'Bare Hands',
-  'Forest Hatchet',
-  'Timber Axe',
-  'Motor Chainsaw',
-  'Logging Skidder',
-  'Worldroot Timberlord'
-] as const;
-export const T4_SMITHY_CLICK_NAMES = [
-  'Bare Tongs',
-  'Coal Forge',
-  'Anvil & Hammer',
-  'Power Hammer',
-  'Blast Furnace',
-  'Starforge Crucible'
-] as const;
-export const T4_WHEELWRIGHT_CLICK_NAMES = [
-  'Hand Spoke Shave',
-  'Wood Lathe',
-  'Rim Former',
-  'Alloy Press',
-  'Dynamic Balancer',
-  'Ouroboros Wheelworks'
-] as const;
-export const T4_BOILERMAKER_CLICK_NAMES = [
-  'Tin Snips',
-  'Sheet Roller',
-  'Shell Welder',
-  'Rivet Gun',
-  'Pressure Tester',
-  'Leviathan Boilerhouse'
-] as const;
-export const T4_COACHBUILDER_CLICK_NAMES = [
-  'Carpentry Chisel',
-  'Upholstery Kit',
-  'Panel Bender',
-  'Paint Booth',
-  'Finish Line',
-  'Sovereign Coachworks'
-] as const;
-export const T4_MECHANIC_CLICK_NAMES = [
-  'Socket Wrench',
-  'Engine Hoist',
-  'Hydraulic Table',
-  'Coupler Jig',
-  'Assembly Line',
-  'Celestial Locomotive'
-] as const;
-
-export function t4ClickUpgradeName(
-  role: 'lumberjack' | 'smithy' | 'wheelwright' | 'boilermaker' | 'coachbuilder' | 'mechanic',
-  level: number
-): string {
-  const idx = Math.max(0, Math.min(5, level));
-  switch (role) {
-    case 'lumberjack': return T4_LUMBERJACK_CLICK_NAMES[idx];
-    case 'smithy': return T4_SMITHY_CLICK_NAMES[idx];
-    case 'wheelwright': return T4_WHEELWRIGHT_CLICK_NAMES[idx];
-    case 'boilermaker': return T4_BOILERMAKER_CLICK_NAMES[idx];
-    case 'coachbuilder': return T4_COACHBUILDER_CLICK_NAMES[idx];
-    case 'mechanic':
-    default: return T4_MECHANIC_CLICK_NAMES[idx];
-  }
-}
-
-export function t3ForgerClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t3ForgerClickLevel || 0, T3_CLICK_LEVEL_MAX);
-  // Base pipes per click follows Tier 1/2 sequence
-  return clickPowerByLevel(lvl);
-}
-
-export function t3WelderClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t3WelderClickLevel || 0, T3_CLICK_LEVEL_MAX);
-  // Welders craft boxes; align pipe consumption per click to the same sequence
-  // Boxes per click = (pipes-per-click) / PIPES_PER_BOX
-  return clickPowerByLevel(lvl) / T3_PIPE_PER_BOX;
-}
-
-export function t3ClickUpgradeCost(role: 'forger' | 'welder', level: number): number {
-  if (level >= T3_CLICK_LEVEL_MAX) return Number.POSITIVE_INFINITY;
-  const conf = CLICK_UPGRADES.TIER_3;
-  if (role === 'forger') return Math.floor(conf.FORGER.baseCostPipes * Math.pow(conf.FORGER.growth, level));
-  return Math.floor(conf.WELDER.baseCostBoxes * Math.pow(conf.WELDER.growth, level));
-}
-
-// Tier 3 Automation (5 per role)
-// Tier 3 automation is sourced from config.ts
-
-export function totalAutomationRateT3Forger(user: User): number {
-  const a = user.automation3 || {};
-  let r = 0;
-  r += (a.forge1 || 0) * AUTOMATION_T3_FORGE.forge1.baseRate;
-  r += (a.forge2 || 0) * AUTOMATION_T3_FORGE.forge2.baseRate;
-  r += (a.forge3 || 0) * AUTOMATION_T3_FORGE.forge3.baseRate;
-  r += (a.forge4 || 0) * AUTOMATION_T3_FORGE.forge4.baseRate;
-  r += (a.forge5 || 0) * AUTOMATION_T3_FORGE.forge5.baseRate;
-  // Late-game surplus bonus for upstream producers
-  const sum = (a.forge1 || 0) + (a.forge2 || 0) + (a.forge3 || 0) + (a.forge4 || 0) + (a.forge5 || 0);
-  const thr = PRODUCTION_SURPLUS.T3_FORGE.THRESHOLD_UNITS;
-  const maxB = PRODUCTION_SURPLUS.T3_FORGE.MAX_BONUS;
-  const bonus = sum > thr ? Math.min(1, (sum - thr) / thr) * maxB : 0;
-  return r * (1 + bonus);
-}
-
-export function totalAutomationRateT3Welder(user: User): number {
-  const a = user.automation3 || {};
-  let r = 0;
-  r += (a.weld1 || 0) * AUTOMATION_T3_WELD.weld1.baseRate;
-  r += (a.weld2 || 0) * AUTOMATION_T3_WELD.weld2.baseRate;
-  r += (a.weld3 || 0) * AUTOMATION_T3_WELD.weld3.baseRate;
-  r += (a.weld4 || 0) * AUTOMATION_T3_WELD.weld4.baseRate;
-  r += (a.weld5 || 0) * AUTOMATION_T3_WELD.weld5.baseRate;
-  return r;
-}
-
-export function applyPassiveTicksT3(guild: Guild, user: User, now: number = Date.now()): { pipes: number; boxesPotential: number } {
-  const dt = Math.max(0, (now - (user.lastTick || now)) / 1000);
-  let pipes = 0;
-  let boxesPotential = 0;
-  const role = getRole3(user);
-  if (role === 'forger') {
-    const rate = totalAutomationRateT3Forger(user);
-    pipes = rate * dt;
-    user.rates.pipesPerSec = rate;
-  } else if (role === 'welder') {
-    const rate = totalAutomationRateT3Welder(user);
-    const enabled = (user as any).weldPassiveEnabled !== false; // default ON
-    boxesPotential = enabled ? rate * dt : 0;
-    user.rates.boxesPerSec = rate;
-  }
-  user.lastTick = now;
-  return { pipes, boxesPotential };
-}
-
-export function clickTier3(guild: Guild, user: User, now: number = Date.now()): { ok: true; pipes: number; boxesPotential: number } | { ok: false; reason: string; remainingMs: number } {
-  const last = user.lastChopAt || 0;
-  const remaining = Math.max(0, (last + CHOP_COOLDOWN_MS) - now);
-  if (remaining > 0) {
-    return { ok: false, reason: 'Cooldown', remainingMs: remaining };
-  }
-  const role = getRole3(user);
-  let pipes = 0;
-  let boxesPotential = 0;
-  if (role === 'forger') {
-    pipes = t3ForgerClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  } else if (role === 'welder') {
-    boxesPotential = t3WelderClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  }
-  user.lastChopAt = now;
-  return { ok: true, pipes, boxesPotential };
-}
-
-export function tryBuyAutomationT3(guild: Guild, user: User, kind: keyof typeof AUTOMATION_T3_FORGE | keyof typeof AUTOMATION_T3_WELD): { ok: boolean; reason?: string; def?: AutomationType; newOwned?: number; cost?: number } {
-  const def = ((AUTOMATION_T3_FORGE as any)[kind] || (AUTOMATION_T3_WELD as any)[kind]) as AutomationType | undefined;
-  if (!def) return { ok: false, reason: 'Invalid automation kind' };
-  const prop = def.key;
-  const owned = ((user.automation3 as any)?.[prop] || 0) as number;
-  const cost = automationCost(def, owned, user);
-  // Determine currency by role and kind
-  const isForge = (kind as string).startsWith('forge');
-  const isWeld = (kind as string).startsWith('weld');
-  const role = (user as any).role3 || null;
-  if (isForge && role !== 'forger') return { ok: false, reason: 'Must be a Forger to buy this' };
-  if (isWeld && role !== 'welder') return { ok: false, reason: 'Must be a Welder to buy this' };
-  guild.inventory = guild.inventory || { pipes: 0, boxes: 0 };
-  if (isForge) {
-    if (!canAfford(guild.inventory.pipes || 0, cost)) return { ok: false, reason: 'Not enough pipes' };
-    guild.inventory.pipes = (guild.inventory.pipes || 0) - cost;
-  } else {
-    if (!canAfford(guild.inventory.boxes || 0, cost)) return { ok: false, reason: 'Not enough boxes' };
-    guild.inventory.boxes = (guild.inventory.boxes || 0) - cost;
-  }
-  user.automation3 = user.automation3 || {};
-  (user.automation3 as any)[prop] = owned + 1;
-  // Recompute Tier 3 progress from shared boxes inventory
-  if (((guild as any).widgetTier || 1) === 3) {
-    const invBoxes = (guild.inventory.boxes || 0);
-    (guild as any).tierProgress = Math.min(guild.tierGoal, invBoxes);
-  }
-  return { ok: true, def, newOwned: owned + 1, cost };
-}
-
-export function applyTier3GuildFlows(guild: Guild, user: User, delta: { pipes?: number; boxesPotential?: number }): { pipesMade: number; boxesMade: number } {
-  let pipesMade = Math.max(0, delta.pipes || 0);
-  let boxesPotential = Math.max(0, delta.boxesPotential || 0);
-  const inv = getGuildInventory(guild) as any;
-  guild.totals.pipes = guild.totals.pipes || 0;
-  guild.totals.boxes = guild.totals.boxes || 0;
-
-  // Apply forging first
-  if (pipesMade > 0) {
-    inv.pipes += pipesMade;
-    guild.totals.pipes += pipesMade;
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + pipesMade;
-    (user as any).contributedT3 = ((user as any).contributedT3 || 0) + pipesMade; // credit in pipe-equivalents
-    (user as any).pipesProduced = ((user as any).pipesProduced || 0) + pipesMade; // track individual pipes production
-  }
-
-  // Apply welding limited by available pipes
-  let boxesMade = 0;
-  if (boxesPotential > 0) {
-    const maxBoxes = inv.pipes / T3_PIPE_PER_BOX;
-    boxesMade = Math.min(boxesPotential, maxBoxes);
-    const consumed = boxesMade * T3_PIPE_PER_BOX;
-    inv.pipes -= consumed;
-    inv.boxes += boxesMade;
-    guild.totals.boxes += boxesMade;
-    // credit welder in pipe-equivalents for parity with forgers
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + consumed;
-    (user as any).contributedT3 = ((user as any).contributedT3 || 0) + consumed;
-    (user as any).boxesProduced = ((user as any).boxesProduced || 0) + boxesMade; // track individual boxes production
-  }
-  // Progress reflects current shared inventory of boxes at Tier 3
-  if ((guild as any).widgetTier === 3) {
-    const invBoxes = inv.boxes || 0;
-    guild.tierProgress = Math.min(guild.tierGoal, invBoxes);
-  }
-  return { pipesMade, boxesMade };
-}
-
-// Calculate MVP (highest average contribution % across all tiers) and award them
-// MVP calculation lives in state to avoid circular imports
-
-// Reset guild to tier 1 state for prestige
-export function resetGuildForPrestige(guild: Guild): void {
-  // Reset tier and progress
-  (guild as any).widgetTier = 1;
-  guild.tierProgress = 0;
-  guild.tierGoal = computeTierGoal(1, (guild as any).prestigePoints || 0);
-  
-  // Reset all totals but keep prestige points
-  guild.totals = { sticks: 0, beams: 0, pipes: 0, boxes: 0, wood: 0, steel: 0, wheels: 0, boilers: 0, cabins: 0, trains: 0 };
-  
-  // Reset all inventory
-  (guild as any).inventory = { sticks: 0, beams: 0, pipes: 0, boxes: 0, wood: 0, steel: 0, wheels: 0, boilers: 0, cabins: 0, trains: 0 };
-  
-  // Reset all shared tool levels
-  (guild as any).axeLevel = 0;
-  (guild as any).pickaxeLevel = 0;
-  (guild as any).t3ForgerClickLevel = 0;
-  (guild as any).t3WelderClickLevel = 0;
-  (guild as any).t4LumberjackClickLevel = 0;
-  (guild as any).t4SmithyClickLevel = 0;
-  (guild as any).t4WheelwrightClickLevel = 0;
-  (guild as any).t4BoilermakerClickLevel = 0;
-  (guild as any).t4CoachbuilderClickLevel = 0;
-  (guild as any).t4MechanicClickLevel = 0;
-}
-
-// Buy Tier 3 shared click upgrade for a role. Spends shared inventory.
-export function tryBuyT3ClickUpgrade(guild: Guild, role: 'forger' | 'welder'): { ok: boolean; reason?: string; newLevel?: number; cost?: number } {
-  (guild as any).inventory = (guild as any).inventory || { pipes: 0, boxes: 0 };
-  if (role === 'forger') {
-    const lvl = (guild as any).t3ForgerClickLevel || 0;
-    if (lvl >= T3_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t3ClickUpgradeCost('forger', lvl);
-    const inv = (guild as any).inventory.pipes || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough pipes' };
-    (guild as any).inventory.pipes = inv - cost;
-    (guild as any).t3ForgerClickLevel = lvl + 1;
-    if (((guild as any).widgetTier || 1) === 3) {
-      const invBoxes = ((guild as any).inventory?.boxes || 0);
-      (guild as any).tierProgress = Math.min(guild.tierGoal, invBoxes);
-    }
-    return { ok: true, newLevel: lvl + 1, cost };
-  } else {
-    const lvl = (guild as any).t3WelderClickLevel || 0;
-    if (lvl >= T3_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t3ClickUpgradeCost('welder', lvl);
-    const inv = (guild as any).inventory.boxes || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough boxes' };
-    (guild as any).inventory.boxes = inv - cost;
-    (guild as any).t3WelderClickLevel = lvl + 1;
-    if (((guild as any).widgetTier || 1) === 3) {
-      const invBoxes = ((guild as any).inventory?.boxes || 0);
-      (guild as any).tierProgress = Math.min(guild.tierGoal, invBoxes);
-    }
-    return { ok: true, newLevel: lvl + 1, cost };
-  }
-}
-
-// Tier 4: Trains (wheels, boilers, cabins)
-// Base materials: wood (from lumberjacks) and steel (from smithy)
-export const T4_STEEL_PER_WHEEL = TIER_4_RECIPES.STEEL_PER_WHEEL;
-export const T4_WOOD_PER_WHEEL = TIER_4_RECIPES.WOOD_PER_WHEEL;
-export const T4_STEEL_PER_BOILER = TIER_4_RECIPES.STEEL_PER_BOILER;
-export const T4_WOOD_PER_CABIN = TIER_4_RECIPES.WOOD_PER_CABIN;
-export const T4_WHEELS_PER_TRAIN = TIER_4_RECIPES.WHEELS_PER_TRAIN;
-export const T4_BOILERS_PER_TRAIN = TIER_4_RECIPES.BOILERS_PER_TRAIN;
-export const T4_CABINS_PER_TRAIN = TIER_4_RECIPES.CABINS_PER_TRAIN;
-
-// Tier 4 Shared Click Upgrades (per-role)
-export const T4_CLICK_LEVEL_MAX = 5 as const;
-
-export function t4LumberjackClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t4LumberjackClickLevel || 0, T4_CLICK_LEVEL_MAX);
-  return clickPowerByLevel(lvl); // wood-per-click units
-}
-export function t4SmithyClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t4SmithyClickLevel || 0, T4_CLICK_LEVEL_MAX);
-  return clickPowerByLevel(lvl); // steel-per-click units
-}
-export function t4WheelwrightClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t4WheelwrightClickLevel || 0, T4_CLICK_LEVEL_MAX);
-  return clickPowerByLevel(lvl); // wheels-per-click units
-}
-export function t4BoilermakerClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t4BoilermakerClickLevel || 0, T4_CLICK_LEVEL_MAX);
-  return clickPowerByLevel(lvl); // boilers-per-click units
-}
-export function t4CoachbuilderClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t4CoachbuilderClickLevel || 0, T4_CLICK_LEVEL_MAX);
-  return clickPowerByLevel(lvl); // cabins-per-click units
-}
-export function t4MechanicClickBase(guild: Guild): number {
-  const lvl = Math.min((guild as any).t4MechanicClickLevel || 0, T4_CLICK_LEVEL_MAX);
-  return clickPowerByLevel(lvl); // trains-per-click units
-}
-export function t4ClickUpgradeCost(role: 'lumberjack' | 'smithy' | 'wheelwright' | 'boilermaker' | 'coachbuilder' | 'mechanic', level: number): number {
-  if (level >= T4_CLICK_LEVEL_MAX) return Number.POSITIVE_INFINITY;
-  const conf = CLICK_UPGRADES.TIER_4;
-  if (role === 'lumberjack') return Math.floor(conf.LUMBERJACK.baseCostWood * Math.pow(conf.LUMBERJACK.growth, level));
-  if (role === 'smithy') return Math.floor(conf.SMITHY.baseCostSteel * Math.pow(conf.SMITHY.growth, level));
-  if (role === 'wheelwright') return Math.floor(conf.WHEELWRIGHT.baseCostWheels * Math.pow(conf.WHEELWRIGHT.growth, level));
-  if (role === 'boilermaker') return Math.floor(conf.BOILERMAKER.baseCostBoilers * Math.pow(conf.BOILERMAKER.growth, level));
-  if (role === 'coachbuilder') return Math.floor(conf.COACHBUILDER.baseCostCabins * Math.pow(conf.COACHBUILDER.growth, level));
-  return Math.floor(conf.TRAINASSEMBLER.baseCostTrains * Math.pow(conf.TRAINASSEMBLER.growth, level));
-}
-
-// Tier 4 Automation (5 per role)
-// Tier 4 automation is sourced from config.ts
-
-// Generic automation rate calculation
-function calculateAutomationRate(automation: Record<string, number>, definitions: Record<string, AutomationType>): number {
-  return Object.entries(definitions).reduce((total, [key, def]) => 
-    total + (automation[key] || 0) * def.baseRate, 0);
-}
-
-export function totalAutomationRateT4Wheel(u: User): number {
-  const a = (u as any).automation4 || {};
-  let r = calculateAutomationRate(a, AUTOMATION_T4_WHEEL);
-  const sum = (a.wh1 || 0) + (a.wh2 || 0) + (a.wh3 || 0) + (a.wh4 || 0) + (a.wh5 || 0);
-  const thr = PRODUCTION_SURPLUS.T4_WHEEL.THRESHOLD_UNITS; const maxB = PRODUCTION_SURPLUS.T4_WHEEL.MAX_BONUS;
-  const bonus = sum > thr ? Math.min(1, (sum - thr) / thr) * maxB : 0;
-  return r * (1 + bonus);
-}
-
-export function totalAutomationRateT4Boiler(u: User): number {
-  const a = (u as any).automation4 || {};
-  let r = calculateAutomationRate(a, AUTOMATION_T4_BOILER);
-  const sum = (a.bl1 || 0) + (a.bl2 || 0) + (a.bl3 || 0) + (a.bl4 || 0) + (a.bl5 || 0);
-  const thr = PRODUCTION_SURPLUS.T4_BOILER.THRESHOLD_UNITS; const maxB = PRODUCTION_SURPLUS.T4_BOILER.MAX_BONUS;
-  const bonus = sum > thr ? Math.min(1, (sum - thr) / thr) * maxB : 0;
-  return r * (1 + bonus);
-}
-
-export function totalAutomationRateT4Coach(u: User): number {
-  const a = (u as any).automation4 || {};
-  let r = calculateAutomationRate(a, AUTOMATION_T4_COACH);
-  const sum = (a.cb1 || 0) + (a.cb2 || 0) + (a.cb3 || 0) + (a.cb4 || 0) + (a.cb5 || 0);
-  const thr = PRODUCTION_SURPLUS.T4_COACH.THRESHOLD_UNITS; const maxB = PRODUCTION_SURPLUS.T4_COACH.MAX_BONUS;
-  const bonus = sum > thr ? Math.min(1, (sum - thr) / thr) * maxB : 0;
-  return r * (1 + bonus);
-}
-
-export function totalAutomationRateT4Lumberjack(u: User): number {
-  const a = (u as any).automation4 || {};
-  let r = calculateAutomationRate(a, AUTOMATION_T4_LUMBERJACK);
-  const sum = (a.lj1 || 0) + (a.lj2 || 0) + (a.lj3 || 0) + (a.lj4 || 0) + (a.lj5 || 0);
-  const thr = PRODUCTION_SURPLUS.T4_LUMBERJACK.THRESHOLD_UNITS; const maxB = PRODUCTION_SURPLUS.T4_LUMBERJACK.MAX_BONUS;
-  const bonus = sum > thr ? Math.min(1, (sum - thr) / thr) * maxB : 0;
-  return r * (1 + bonus);
-}
-
-export function totalAutomationRateT4Smithy(u: User): number {
-  const a = (u as any).automation4 || {};
-  let r = calculateAutomationRate(a, AUTOMATION_T4_SMITHY);
-  const sum = (a.sm1 || 0) + (a.sm2 || 0) + (a.sm3 || 0) + (a.sm4 || 0) + (a.sm5 || 0);
-  const thr = PRODUCTION_SURPLUS.T4_SMITHY.THRESHOLD_UNITS; const maxB = PRODUCTION_SURPLUS.T4_SMITHY.MAX_BONUS;
-  const bonus = sum > thr ? Math.min(1, (sum - thr) / thr) * maxB : 0;
-  return r * (1 + bonus);
-}
-
-export function totalAutomationRateT4Mechanic(u: User): number {
-  const a = (u as any).automation4 || {};
-  return calculateAutomationRate(a, AUTOMATION_T4_MECHANIC);
-}
-
-export function applyPassiveTicksT4(guild: Guild, user: User, now: number = Date.now()): { woodPotential: number; steelPotential: number; wheelsPotential: number; boilersPotential: number; cabinsPotential: number; trainsPotential: number } {
-  const dt = Math.max(0, (now - (user.lastTick || now)) / 1000);
-  let woodPotential = 0, steelPotential = 0, wheelsPotential = 0, boilersPotential = 0, cabinsPotential = 0, trainsPotential = 0;
-  const role = getRole4(user);
-  
-  if (role === 'lumberjack') {
-    const rate = totalAutomationRateT4Lumberjack(user);
-    woodPotential = rate * dt;
-    (user as any).rates.woodPerSec = rate;
-  } else if (role === 'smithy') {
-    const rate = totalAutomationRateT4Smithy(user);
-    steelPotential = rate * dt;
-    (user as any).rates.steelPerSec = rate;
-  } else if (role === 'wheelwright') {
-    const rate = totalAutomationRateT4Wheel(user);
-    const enabled = (user as any).wheelPassiveEnabled !== false; // default ON
-    wheelsPotential = enabled ? rate * dt : 0;
-    (user as any).rates.wheelsPerSec = rate;
-  } else if (role === 'boilermaker') {
-    const rate = totalAutomationRateT4Boiler(user);
-    const enabled = (user as any).boilerPassiveEnabled !== false; // default ON
-    boilersPotential = enabled ? rate * dt : 0;
-    (user as any).rates.boilersPerSec = rate;
-  } else if (role === 'coachbuilder') {
-    const rate = totalAutomationRateT4Coach(user);
-    const enabled = (user as any).coachPassiveEnabled !== false; // default ON
-    cabinsPotential = enabled ? rate * dt : 0;
-    (user as any).rates.cabinsPerSec = rate;
-  } else if (role === 'mechanic') {
-    const rate = totalAutomationRateT4Mechanic(user);
-    const enabled = (user as any).mechPassiveEnabled !== false; // default ON
-    trainsPotential = enabled ? rate * dt : 0;
-    (user as any).rates.trainsPerSec = rate;
-  }
-  
-  user.lastTick = now;
-  return { woodPotential, steelPotential, wheelsPotential, boilersPotential, cabinsPotential, trainsPotential };
-}
-
-export function clickTier4(guild: Guild, user: User, now: number = Date.now()): { ok: true; wood: number; steel: number; wheels: number; boilers: number; cabins: number; trains: number } | { ok: false; reason: string; remainingMs: number } {
-  const last = user.lastChopAt || 0;
-  const remaining = Math.max(0, (last + CHOP_COOLDOWN_MS) - now);
-  if (remaining > 0) return { ok: false, reason: 'Cooldown', remainingMs: remaining };
-  const role = getRole4(user);
-  let wood = 0, steel = 0, wheels = 0, boilers = 0, cabins = 0, trains = 0;
-  if (role === 'lumberjack') wood = t4LumberjackClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  else if (role === 'smithy') steel = t4SmithyClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  else if (role === 'wheelwright') wheels = t4WheelwrightClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  else if (role === 'boilermaker') boilers = t4BoilermakerClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  else if (role === 'coachbuilder') cabins = t4CoachbuilderClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  else if (role === 'mechanic') trains = t4MechanicClickBase(guild) * CHOP_REWARD_MULTIPLIER;
-  user.lastChopAt = now;
-  return { ok: true, wood, steel, wheels, boilers, cabins, trains };
-}
-
-export function tryBuyAutomationT4(guild: Guild, user: User, kind: keyof typeof AUTOMATION_T4_LUMBERJACK | keyof typeof AUTOMATION_T4_SMITHY | keyof typeof AUTOMATION_T4_WHEEL | keyof typeof AUTOMATION_T4_BOILER | keyof typeof AUTOMATION_T4_COACH | keyof typeof AUTOMATION_T4_MECHANIC): { ok: boolean; reason?: string; def?: AutomationType; newOwned?: number; cost?: number } {
-  const def = ((AUTOMATION_T4_LUMBERJACK as any)[kind] || (AUTOMATION_T4_SMITHY as any)[kind] || (AUTOMATION_T4_WHEEL as any)[kind] || (AUTOMATION_T4_BOILER as any)[kind] || (AUTOMATION_T4_COACH as any)[kind] || (AUTOMATION_T4_MECHANIC as any)[kind]) as AutomationType | undefined;
-  if (!def) return { ok: false, reason: 'Invalid automation kind' };
-  const prop = def.key;
-  const owned = ((user.automation4 as any)?.[prop] || 0) as number;
-  const cost = automationCost(def, owned, user);
-  guild.inventory = guild.inventory || { pipes: 0, boxes: 0 } as any;
-  // Currency is the product type
-  let currency: 'wood' | 'steel' | 'wheels' | 'boilers' | 'cabins' | 'trains' | null = null;
-  if ((AUTOMATION_T4_LUMBERJACK as any)[kind]) currency = 'wood';
-  else if ((AUTOMATION_T4_SMITHY as any)[kind]) currency = 'steel';
-  else if ((AUTOMATION_T4_WHEEL as any)[kind]) currency = 'wheels';
-  else if ((AUTOMATION_T4_BOILER as any)[kind]) currency = 'boilers';
-  else if ((AUTOMATION_T4_COACH as any)[kind]) currency = 'cabins';
-  else if ((AUTOMATION_T4_MECHANIC as any)[kind]) currency = 'trains';
-  const inv = (guild.inventory as any)[currency!] || 0;
-  if (!canAfford(inv, cost)) return { ok: false, reason: `Not enough ${currency}` };
-  (guild.inventory as any)[currency!] = inv - cost;
-  user.automation4 = user.automation4 || {};
-  (user.automation4 as any)[prop] = owned + 1;
-  return { ok: true, def, newOwned: owned + 1, cost };
-}
-
-export function tryBuyT4ClickUpgrade(guild: Guild, role: 'lumberjack' | 'smithy' | 'wheelwright' | 'boilermaker' | 'coachbuilder' | 'mechanic'): { ok: boolean; reason?: string; newLevel?: number; cost?: number } {
-  (guild as any).inventory = (guild as any).inventory || {};
-  
-  if (role === 'lumberjack') {
-    const lvl = (guild as any).t4LumberjackClickLevel || 0;
-    if (lvl >= T4_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t4ClickUpgradeCost('lumberjack', lvl);
-    const inv = (guild as any).inventory.wood || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough wood' };
-    (guild as any).inventory.wood = inv - cost;
-    (guild as any).t4LumberjackClickLevel = lvl + 1;
-    return { ok: true, newLevel: lvl + 1, cost };
-  } else if (role === 'smithy') {
-    const lvl = (guild as any).t4SmithyClickLevel || 0;
-    if (lvl >= T4_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t4ClickUpgradeCost('smithy', lvl);
-    const inv = (guild as any).inventory.steel || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough steel' };
-    (guild as any).inventory.steel = inv - cost;
-    (guild as any).t4SmithyClickLevel = lvl + 1;
-    return { ok: true, newLevel: lvl + 1, cost };
-  } else if (role === 'wheelwright') {
-    const lvl = (guild as any).t4WheelwrightClickLevel || 0;
-    if (lvl >= T4_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t4ClickUpgradeCost('wheelwright', lvl);
-    const inv = (guild as any).inventory.wheels || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough wheels' };
-    (guild as any).inventory.wheels = inv - cost;
-    (guild as any).t4WheelwrightClickLevel = lvl + 1;
-    return { ok: true, newLevel: lvl + 1, cost };
-  } else if (role === 'boilermaker') {
-    const lvl = (guild as any).t4BoilermakerClickLevel || 0;
-    if (lvl >= T4_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t4ClickUpgradeCost('boilermaker', lvl);
-    const inv = (guild as any).inventory.boilers || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough boilers' };
-    (guild as any).inventory.boilers = inv - cost;
-    (guild as any).t4BoilermakerClickLevel = lvl + 1;
-    return { ok: true, newLevel: lvl + 1, cost };
-  } else if (role === 'coachbuilder') {
-    const lvl = (guild as any).t4CoachbuilderClickLevel || 0;
-    if (lvl >= T4_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t4ClickUpgradeCost('coachbuilder', lvl);
-    const inv = (guild as any).inventory.cabins || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough cabins' };
-    (guild as any).inventory.cabins = inv - cost;
-    (guild as any).t4CoachbuilderClickLevel = lvl + 1;
-    return { ok: true, newLevel: lvl + 1, cost };
-  } else { // mechanic
-    const lvl = (guild as any).t4MechanicClickLevel || 0;
-    if (lvl >= T4_CLICK_LEVEL_MAX) return { ok: false, reason: 'Max level reached' };
-    const cost = t4ClickUpgradeCost('mechanic', lvl);
-    const inv = (guild as any).inventory.trains || 0;
-    if (!canAfford(inv, cost)) return { ok: false, reason: 'Not enough trains' };
-    (guild as any).inventory.trains = inv - cost;
-    (guild as any).t4MechanicClickLevel = lvl + 1;
-    return { ok: true, newLevel: lvl + 1, cost };
-  }
-}
-
-export function applyTier4GuildFlows(guild: Guild, user: User, delta: { woodPotential?: number; steelPotential?: number; wheelsPotential?: number; boilersPotential?: number; cabinsPotential?: number; trainsPotential?: number }): { woodMade: number; steelMade: number; wheelsMade: number; boilersMade: number; cabinsMade: number; trainsMade: number } {
-  const inv = getGuildInventory(guild) as any;
-  
-  // Initialize all tier 4 inventory and totals
-  inv.wood = inv.wood || 0;
-  inv.steel = inv.steel || 0;
-  inv.wheels = inv.wheels || 0;
-  inv.boilers = inv.boilers || 0;
-  inv.cabins = inv.cabins || 0;
-  inv.trains = inv.trains || 0;
-  guild.totals.wood = guild.totals.wood || 0;
-  guild.totals.steel = guild.totals.steel || 0;
-  guild.totals.wheels = guild.totals.wheels || 0;
-  guild.totals.boilers = guild.totals.boilers || 0;
-  guild.totals.cabins = guild.totals.cabins || 0;
-  guild.totals.trains = guild.totals.trains || 0;
-
-  let woodMade = 0, steelMade = 0, wheelsMade = 0, boilersMade = 0, cabinsMade = 0, trainsMade = 0;
-  
-  // 1. Lumberjacks produce wood (base material)
-  const woodProd = Math.max(0, delta.woodPotential || 0);
-  if (woodProd > 0) {
-    woodMade = woodProd;
-    inv.wood += woodMade;
-    guild.totals.wood! += woodMade;
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + woodMade;
-    (user as any).contributedT4 = ((user as any).contributedT4 || 0) + woodMade;
-    (user as any).woodProduced = ((user as any).woodProduced || 0) + woodMade;
-  }
-  
-  // 2. Smithy produces steel (base material)
-  const steelProd = Math.max(0, delta.steelPotential || 0);
-  if (steelProd > 0) {
-    steelMade = steelProd;
-    inv.steel += steelMade;
-    guild.totals.steel! += steelMade;
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + steelMade;
-    (user as any).contributedT4 = ((user as any).contributedT4 || 0) + steelMade;
-    (user as any).steelProduced = ((user as any).steelProduced || 0) + steelMade;
-  }
-  
-  // 3. Wheelwrights make wheels from steel + wood
-  const wheelsProd = Math.max(0, delta.wheelsPotential || 0);
-  if (wheelsProd > 0) {
-    const maxBySteel = Math.floor(inv.steel / T4_STEEL_PER_WHEEL);
-    const maxByWood = Math.floor(inv.wood / T4_WOOD_PER_WHEEL);
-    wheelsMade = Math.max(0, Math.min(wheelsProd, maxBySteel, maxByWood));
-    inv.steel -= wheelsMade * T4_STEEL_PER_WHEEL;
-    inv.wood -= wheelsMade * T4_WOOD_PER_WHEEL;
-    inv.wheels += wheelsMade;
-    guild.totals.wheels! += wheelsMade;
-    const contribution = wheelsMade * (T4_STEEL_PER_WHEEL + T4_WOOD_PER_WHEEL);
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + contribution;
-    (user as any).contributedT4 = ((user as any).contributedT4 || 0) + contribution;
-    (user as any).wheelsProduced = ((user as any).wheelsProduced || 0) + wheelsMade;
-  }
-  
-  // 4. Boilermakers make boilers from steel only
-  const boilersProd = Math.max(0, delta.boilersPotential || 0);
-  if (boilersProd > 0) {
-    const maxBySteel = Math.floor(inv.steel / T4_STEEL_PER_BOILER);
-    boilersMade = Math.max(0, Math.min(boilersProd, maxBySteel));
-    inv.steel -= boilersMade * T4_STEEL_PER_BOILER;
-    inv.boilers += boilersMade;
-    guild.totals.boilers! += boilersMade;
-    const contribution = boilersMade * T4_STEEL_PER_BOILER;
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + contribution;
-    (user as any).contributedT4 = ((user as any).contributedT4 || 0) + contribution;
-    (user as any).boilersProduced = ((user as any).boilersProduced || 0) + boilersMade;
-  }
-  
-  // 5. Coachbuilders make cabins from wood only
-  const cabinsProd = Math.max(0, delta.cabinsPotential || 0);
-  if (cabinsProd > 0) {
-    const maxByWood = Math.floor(inv.wood / T4_WOOD_PER_CABIN);
-    cabinsMade = Math.max(0, Math.min(cabinsProd, maxByWood));
-    inv.wood -= cabinsMade * T4_WOOD_PER_CABIN;
-    inv.cabins += cabinsMade;
-    guild.totals.cabins! += cabinsMade;
-    const contribution = cabinsMade * T4_WOOD_PER_CABIN;
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + contribution;
-    (user as any).contributedT4 = ((user as any).contributedT4 || 0) + contribution;
-    (user as any).cabinsProduced = ((user as any).cabinsProduced || 0) + cabinsMade;
-  }
-  
-  // 6. Train assemblers assemble trains from components
-  const trainsProd = Math.max(0, delta.trainsPotential || 0);
-  const maxTrainsByComponents = Math.min(
-    Math.floor(inv.wheels / T4_WHEELS_PER_TRAIN),
-    Math.floor(inv.boilers / T4_BOILERS_PER_TRAIN),
-    Math.floor(inv.cabins / T4_CABINS_PER_TRAIN)
-  );
-  trainsMade = Math.max(0, Math.min(trainsProd, maxTrainsByComponents));
-  if (trainsMade > 0) {
-    inv.wheels -= trainsMade * T4_WHEELS_PER_TRAIN;
-    inv.boilers -= trainsMade * T4_BOILERS_PER_TRAIN;
-    inv.cabins -= trainsMade * T4_CABINS_PER_TRAIN;
-    inv.trains += trainsMade;
-    guild.totals.trains! += trainsMade;
-    const contribution = trainsMade * (T4_WHEELS_PER_TRAIN + T4_BOILERS_PER_TRAIN + T4_CABINS_PER_TRAIN);
-    (user as any).lifetimeContributed = (user as any).lifetimeContributed + contribution;
-    (user as any).contributedT4 = ((user as any).contributedT4 || 0) + contribution;
-    (user as any).trainsProduced = ((user as any).trainsProduced || 0) + trainsMade;
-  }
-  
-  // Tier progress reflects current trains inventory at Tier 4
-  if (((guild as any).widgetTier || 1) === 4) {
-    const invTrains = inv.trains || 0;
-    (guild as any).tierProgress = Math.min(guild.tierGoal, invTrains);
-  }
-  
-  return { woodMade, steelMade, wheelsMade, boilersMade, cabinsMade, trainsMade };
+const SUFFIXES = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
+export function fmt(n: number): string {
+  if (n < 1000) return String(n < 100 ? Math.round(n * 10) / 10 : Math.round(n));
+  const tier = Math.floor(Math.log10(n) / 3);
+  if (tier >= SUFFIXES.length) return n.toExponential(2).replace('+', '');
+  return Math.floor((n / 1000 ** tier) * 100) / 100 + SUFFIXES[tier];
 }

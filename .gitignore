@@ -1,31 +1,4 @@
-# Node / TypeScript
-node_modules/
-dist/
-coverage/
-*.log
-npm-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
-# Environment / secrets
-.env
-.env.*.local
-*.env.local
-
-# Local data
-data/
-*.db
-*.db-shm
-*.db-wal
-
-# OS / IDE
-.DS_Store
-.idea/
-.vscode/
-
-# Tooling caches
-.turbo/
-.cache/
-
-# Misc
-.claude/
+node_modules
+.wrangler
+.dev.vars
+worker-configuration.d.ts
