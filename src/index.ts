@@ -48,6 +48,8 @@ export default {
       customId: interaction.data.custom_id,
       target: interaction.data.values?.[0],
     });
+    // Usage log for tuning: which actions people actually use. No user ids.
+    console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, announced: announcements.length }));
     if (announcements.length) ctx.waitUntil(announce(interaction.application_id, interaction.token, announcements));
     return Response.json(response);
   },
