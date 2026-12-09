@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  buyGen, buyTool, claimDrop, daily, eraName, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, voteAscend, work, yolo,
+  buyGen, buyTool, claimDrop, daily, eraName, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderDrop, renderPanel, renderTop } from './ui.ts';
@@ -50,6 +50,7 @@ export class GuildDO extends DurableObject<Env> {
     const now = Date.now();
     const before = { era: g.era, ascensions: g.ascensions };
     tick(g, now);
+    const stockNews = tickStock(g, now);
 
     const p = this.load(userId) ?? newPlayer(g);
     settle(g, p);
@@ -89,7 +90,10 @@ export class GuildDO extends DurableObject<Env> {
       else if (name === 'daily') result = daily(g, p, now);
       else if (name === 'rally') result = rally(g, now, who);
       else if (name === 'yolo') result = yolo(g, p, args[0], now, Math.random(), Math.random(), who);
-      else if (name === 'buy') {
+      else if (name === 'stonk') {
+        view = 'stonks';
+        result = trade(g, p, args[0], Number(args[1]));
+      } else if (name === 'buy') {
         view = 'build';
         amount = parseAmount(args[1]);
         result = buyGen(g, p, Number(args[0]), amount);
@@ -104,6 +108,7 @@ export class GuildDO extends DurableObject<Env> {
     const announcements = [
       ...(result?.announce ? [result.announce] : []),
       ...this.eraNews(before),
+      ...(stockNews ? [stockNews] : []),
       ...(drop ? [renderDrop(drop, g.drop)] : []),
     ];
 

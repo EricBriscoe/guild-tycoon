@@ -1,11 +1,11 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  ASCEND_ERA, GENERATORS, MILESTONE, PROJECTS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  ASCEND_ERA, GENERATORS, MILESTONE, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   multiplier, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { Guild, Player } from './game.ts';
 
-export type View = 'home' | 'build' | 'guild' | 'top' | 'heist';
+export type View = 'home' | 'build' | 'guild' | 'top' | 'heist' | 'stonks';
 export type Amount = 1 | 10 | 'max';
 export interface TopRow { id: string; earned: number; rate: number }
 export interface Panel {
@@ -122,6 +122,32 @@ function guild({ g, p, userId, members, votesNeeded }: Panel) {
   ];
 }
 
+function stonks({ g, p }: Panel) {
+  const { price, history } = g.stock;
+  const previous = history.at(-2) ?? price;
+  const low = Math.min(...history);
+  const span = Math.max(...history) - low || 1;
+  const chart = history.map((h) => '▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(((h - low) / span) * 8))]).join('');
+  const bag = p.shares * price;
+  const change = (now: number, then: number) => `${now >= then ? '+' : '−'}${Math.abs((now / then - 1) * 100).toFixed(1)}%`;
+  return [
+    text(
+      `**📈 $MEME** — **${price.toFixed(2)}** (${change(price, previous)})\n\`${chart}\`\n` +
+      `-# Last ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000} hours. The price moves every ${STOCK_TICK_MS / 60_000} minutes; pumps and rug pulls happen. Not financial advice.`,
+    ),
+    text(
+      `Wallet 🪙 **${fmt(p.coins)}** · Bag 🪙 **${fmt(bag)}**` +
+      (p.invested >= 1 ? ` (${change(bag, p.invested)} on ${fmt(p.invested)} invested)` : ''),
+    ),
+    row(
+      button('act:stonk:buy:25', 'Buy 25%', Style.Success, p.coins < 4),
+      button('act:stonk:buy:100', 'Buy all', Style.Success, p.coins < 1),
+      button('act:stonk:sell:50', 'Sell 50%', Style.Danger, bag < 2),
+      button('act:stonk:sell:100', 'Sell all', Style.Danger, bag < 1),
+    ),
+  ];
+}
+
 function heist({ p, now }: Panel) {
   return [
     text(
@@ -142,13 +168,13 @@ export function leaderboard(top: TopRow[], mult: number) {
 }
 
 const VIEWS: Record<View, (panel: Panel) => object[]> = {
-  home, build, guild, heist,
+  home, build, guild, heist, stonks,
   top: ({ top, shame, g, now }) => [
     text(`**Top contributors this ascension**\n${leaderboard(top, multiplier(g, now))}`),
     ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost to YOLO\n${shame.map((r) => `<@${r.id}> — ${fmt(r.earned)} 🪙`).join('\n')}`)] : []),
   ],
 };
-const NAV: [View, string][] = [['home', '🏠 Home'], ['build', '🏗️ Build'], ['guild', '🏰 Guild'], ['top', '🏆 Top']];
+const NAV: [View, string][] = [['home', '🏠 Home'], ['build', '🏗️ Build'], ['stonks', '📈 Stonks'], ['guild', '🏰 Guild'], ['top', '🏆 Top']];
 
 /** Message payload for the ephemeral game panel. */
 export function renderPanel(panel: Panel) {
