@@ -52,6 +52,8 @@ export interface Player {
   /** $MEME shares held, and the coins paid for them. */
   shares: number;
   invested: number;
+  /** Quantity selected on the Build tab. */
+  buyAmount: 1 | 10 | 'max';
 }
 
 export interface Result {
@@ -159,7 +161,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lastYolo: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0,
+    lastYolo: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1,
   };
 }
 
