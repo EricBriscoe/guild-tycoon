@@ -84,7 +84,8 @@ function build({ g, p, now }: Panel) {
   const mult = multiplier(g, now);
   return [
     text(`**Build** · 🪙 **${fmt(p.coins)}** · +${fmt(p.rate * mult)}/s\n-# Every ${MILESTONE} of a building doubles its output.`),
-    ...GENERATORS.map((gen, k) => {
+    // Show the eight highest buildings in reach; Buy best still covers the ones scrolled off.
+    ...GENERATORS.map((gen, k) => ({ gen, k })).filter(({ k }) => k <= p.gens.findLastIndex((n) => n > 0) + 2).slice(-8).map(({ gen, k }) => {
       const owned = p.gens[k];
       const n = amount === 'max' ? Math.max(1, maxAffordable(k, owned, p.coins)) : amount;
       const cost = genCost(k, owned, n);
@@ -199,15 +200,18 @@ export function renderPanel(panel: Panel) {
   };
 }
 
-/** Public message offering a stimulus check, or its result when `dropId` is omitted. */
-export function renderDrop(content: string, dropId?: number) {
+/** The public news message: recent guild events, plus a Grab button while a stimulus check is unclaimed. */
+export function renderFeed(lines: string[], dropId: number) {
   return {
     flags: COMPONENTS_V2,
     allowed_mentions: { parse: [] },
     components: [{
       type: 17,
       accent_color: ACCENT,
-      components: [text(content), ...(dropId ? [row(button(`drop:${dropId}`, '💸 Grab it', Style.Success))] : [])],
+      components: [
+        text(`**📰 Guild Tycoon news**\n${lines.join('\n')}`),
+        ...(dropId ? [row(button(`drop:${dropId}`, '💸 Grab the stimulus check', Style.Success))] : []),
+      ],
     }],
   };
 }

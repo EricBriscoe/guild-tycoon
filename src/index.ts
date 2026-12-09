@@ -1,4 +1,4 @@
-import type { GameResponse } from './guild.ts';
+import type { GameResponse, GuildDO, Publish } from './guild.ts';
 
 export { GuildDO } from './guild.ts';
 
@@ -16,17 +16,23 @@ async function verify(request: Request, body: string, publicKey: string) {
   return crypto.subtle.verify('Ed25519', key, hex(signature), new TextEncoder().encode(timestamp + body));
 }
 
-/** Post public follow-ups once Discord has registered the interaction response. */
-async function announce(appId: string, token: string, announcements: (string | object)[]) {
+/** Deliver a news update once Discord has registered the interaction response: edit the live message, else post a new one. */
+async function deliver(guild: DurableObjectStub<GuildDO>, appId: string, token: string, { edit, body }: Publish) {
   await scheduler.wait(1000);
-  for (const message of announcements) {
-    const res = await fetch(`https://discord.com/api/v10/webhooks/${appId}/${token}`, {
-      method: 'POST',
+  const send = (path: string, method: string) =>
+    fetch(`https://discord.com/api/v10/webhooks/${appId}/${path}`, {
+      method,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(typeof message === 'string' ? { content: message, allowed_mentions: { parse: [] } } : message),
+      body: JSON.stringify(body),
     });
-    if (!res.ok) console.warn('announcement failed', res.status, await res.text());
+  if (edit) {
+    const res = await send(`${edit.token}/messages/${edit.id}`, 'PATCH');
+    if (res.ok) return;
+    console.warn('news edit failed, posting instead', res.status, await res.text());
   }
+  const res = await send(`${token}?wait=true`, 'POST');
+  if (!res.ok) return console.warn('news not posted', res.status, await res.text());
+  await guild.setFeed(token, ((await res.json()) as { id: string }).id);
 }
 
 export default {
@@ -42,15 +48,17 @@ export default {
     }
 
     const guild = env.GUILD.get(env.GUILD.idFromName(interaction.guild_id));
-    const { response, announcements }: GameResponse = await guild.interact({
+    const { response, publish }: GameResponse = await guild.interact({
       userId: interaction.member.user.id,
       command: interaction.type === COMPONENT ? undefined : interaction.data.name,
       customId: interaction.data.custom_id,
       target: interaction.data.values?.[0],
+      token: interaction.token,
+      messageId: interaction.message?.id,
     });
     // Usage log for tuning: which actions people actually use. No user ids.
-    console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, announced: announcements.map((a) => (typeof a === 'string' ? a.slice(0, 12) : 'drop')) }));
-    if (announcements.length) ctx.waitUntil(announce(interaction.application_id, interaction.token, announcements));
+    console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, news: publish ? (publish.edit ? 'edit' : 'post') : undefined }));
+    if (publish) ctx.waitUntil(deliver(guild, interaction.application_id, interaction.token, publish));
     return Response.json(response);
   },
 } satisfies ExportedHandler<Env>;

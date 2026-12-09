@@ -20,6 +20,8 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
 - Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail.
 - While people are playing, a **stimulus check** drops in the channel every few hours. The first
   member to grab it — other than whoever triggered it — gets ten minutes of the whole guild's income.
+- Public events are folded into a single **news** message that is edited in place, so a busy guild
+  doesn't flood the channel.
 - From Era 8 the guild can vote to **ascend**: everyone restarts at Era 1, and the guild keeps stars
   that boost production permanently.
 

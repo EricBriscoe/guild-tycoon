@@ -70,7 +70,7 @@ test('rally boosts only while active', () => {
   tick(g, 30 * 60_000); // 15 min at ×2, 15 min at ×1
   settle(g, p);
   near(p.coins, 900 * 2 + 900);
-  assert.match(rally(g, 30 * 60_000, 'x').notice, /recovering/);
+  assert.match(rally(g, 30 * 60_000, 'x').notice, /cooling down/);
 });
 
 test('funding a project levels it up and raises the multiplier', () => {
@@ -130,6 +130,10 @@ test('YOLO doubles or loses the bet, and losses feed the jackpot', () => {
   assert.equal(p.coins, 20 + 500); // jackpot is capped at 50× the bet
   assert.equal(g.pot, 250);
   assert.match(win.announce ?? '', /jackpot/);
+
+  p.coins = 1e6;
+  assert.ok(yolo(g, p, 'all', 800_000, 0, 1, 'x').announce);
+  assert.equal(yolo(g, p, 'all', 820_000, 0, 1, 'x').announce, undefined); // too soon for another story
 });
 
 test('heists move a tenth of the loot or pay bail, with cooldown and shield', () => {

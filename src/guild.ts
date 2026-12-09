@@ -3,7 +3,7 @@ import {
   autoBuy, buyGen, buyTool, claimDrop, daily, eraName, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
-import { renderDrop, renderPanel, renderTop } from './ui.ts';
+import { renderFeed, renderPanel, renderTop } from './ui.ts';
 import type { Amount, TopRow, View } from './ui.ts';
 
 export interface GameRequest {
@@ -13,16 +13,28 @@ export interface GameRequest {
   customId?: string;
   /** User picked in the heist menu. */
   target?: string;
+  /** This interaction's token, used to post or later edit the news message. */
+  token: string;
+  /** Message the clicked component belongs to. */
+  messageId?: string;
+}
+/** A news update for the Worker to deliver once the interaction response is out. */
+export interface Publish {
+  /** Existing news message to edit; when absent or gone, post a new one. */
+  edit?: { token: string; id: string };
+  body: object;
 }
 export interface GameResponse {
   /** Discord interaction response. */
   response: object;
-  /** Public messages to post in the channel: plain text or a full message payload. */
-  announcements: (string | object)[];
+  publish?: Publish;
 }
 
 const ACTIVE_MS = 48 * 3_600_000;
 const EPHEMERAL = 64;
+/** Interaction tokens can edit their messages for 15 minutes; rotate a little before that. */
+const FEED_MS = 13 * 60_000;
+const FEED_LINES = 10;
 const CHANNEL_MESSAGE = 4;
 const UPDATE_MESSAGE = 7;
 
@@ -45,7 +57,7 @@ export class GuildDO extends DurableObject<Env> {
     this.g = { ...newGuild(Date.now()), ...(saved && JSON.parse(saved.data)) };
   }
 
-  interact({ userId, command, customId, target }: GameRequest): GameResponse {
+  interact({ userId, command, customId, target, token, messageId }: GameRequest): GameResponse {
     const g = this.g;
     const now = Date.now();
     const before = { era: g.era, ascensions: g.ascensions };
@@ -67,13 +79,16 @@ export class GuildDO extends DurableObject<Env> {
       p.buyAmount = parseAmount(name);
     } else if (kind === 'drop') {
       const claim = claimDrop(g, p, Number(name), userId, now);
+      let response: object = { type: CHANNEL_MESSAGE, data: { content: claim.notice, flags: EPHEMERAL } };
+      if (claim.claimed) {
+        // The button may sit on the live news message or on an older one that has since rotated out.
+        const live = messageId === g.feed.id;
+        if (live) g.feed.lines = [...g.feed.lines, claim.notice].slice(-FEED_LINES);
+        response = { type: UPDATE_MESSAGE, data: renderFeed(live ? g.feed.lines : [claim.notice], 0) };
+      }
+      const publish = this.publish(this.eraNews(before), false, token, now);
       this.persist(userId, p);
-      return {
-        response: claim.claimed
-          ? { type: UPDATE_MESSAGE, data: renderDrop(claim.notice) }
-          : { type: CHANNEL_MESSAGE, data: { content: claim.notice, flags: EPHEMERAL } },
-        announcements: this.eraNews(before),
-      };
+      return { response, publish };
     } else if (kind === 'heist') {
       view = 'heist';
       const mark = target && target !== userId ? this.load(target) : undefined;
@@ -105,16 +120,12 @@ export class GuildDO extends DurableObject<Env> {
 
     settle(g, p); // resets the player straight away if their vote just ascended the guild
     const drop = rollDrop(g, userId, now, Math.random());
+    const news = [result?.announce, ...this.eraNews(before), stockNews, drop].filter((line) => line !== undefined);
+    const publish = this.publish(news, drop !== undefined, token, now);
     this.persist(userId, p);
-    const announcements = [
-      ...(result?.announce ? [result.announce] : []),
-      ...this.eraNews(before),
-      ...(stockNews ? [stockNews] : []),
-      ...(drop ? [renderDrop(drop, g.drop)] : []),
-    ];
 
     if (command === 'top') {
-      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, announcements };
+      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish };
     }
     const data = renderPanel({
       view, g, p, userId, now, notice: result?.notice,
@@ -123,7 +134,31 @@ export class GuildDO extends DurableObject<Env> {
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
       votesNeeded: view === 'guild' ? this.votesNeeded(now) : 0,
     });
-    return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, announcements };
+    return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, publish };
+  }
+
+  /** Called by the Worker after it posts a new news message. */
+  setFeed(token: string, id: string) {
+    Object.assign(this.g.feed, { token, id });
+    this.saveGuild();
+  }
+
+  /**
+   * Fold news into one public message that is edited in place, so a busy guild doesn't flood the
+   * channel. A new message starts when the old one can no longer be edited or a stimulus check
+   * drops (so the Grab button lands at the bottom of the channel).
+   */
+  private publish(news: string[], startFresh: boolean, token: string, now: number): Publish | undefined {
+    if (!news.length) return;
+    const g = this.g;
+    const posting = !g.feed.id && now - g.feed.at < 10_000; // a new message is still on its way to Discord
+    if (startFresh || (!posting && (!g.feed.id || now - g.feed.at > FEED_MS))) {
+      g.feed = { token, id: '', at: now, lines: news };
+      return { body: renderFeed(news, g.drop) };
+    }
+    g.feed.lines = [...g.feed.lines, ...news].slice(-FEED_LINES);
+    if (posting) return; // these lines ride along with the next edit
+    return { edit: { token: g.feed.token, id: g.feed.id }, body: renderFeed(g.feed.lines, g.drop) };
   }
 
   private eraNews(before: { era: number; ascensions: number }) {
@@ -144,7 +179,11 @@ export class GuildDO extends DurableObject<Env> {
 
   private load(id: string): Player | undefined {
     const saved = this.sql.exec<{ data: string }>('SELECT data FROM players WHERE id = ?', id).toArray()[0];
-    return saved && { ...newPlayer(this.g), ...JSON.parse(saved.data) };
+    if (!saved) return;
+    const fresh = newPlayer(this.g);
+    const p: Player = { ...fresh, ...JSON.parse(saved.data) };
+    p.gens = fresh.gens.map((_, k) => p.gens[k] ?? 0); // saved before newer buildings existed
+    return p;
   }
 
   private save(id: string, p: Player) {

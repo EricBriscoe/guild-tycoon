@@ -29,6 +29,8 @@ export interface Guild {
   /** Seeds this guild's $MEME price history. */
   seed: number;
   stock: { price: number; tick: number; history: number[] };
+  /** The public news message currently being edited in place, and its lines. */
+  feed: { token: string; id: string; at: number; lines: string[] };
 }
 
 export interface Player {
@@ -46,6 +48,8 @@ export interface Player {
   streak: number;
   seen: number;
   lastYolo: number;
+  /** Last time one of this player's all-ins was announced. */
+  lastYoloNews: number;
   yoloLost: number;
   heistReadyAt: number;
   shieldUntil: number;
@@ -70,6 +74,10 @@ export const GENERATORS = [
   { name: 'Hype Train', emoji: '🚂', cost: 1.4e6, rate: 1_400 },
   { name: 'Stonk Exchange', emoji: '📈', cost: 2e7, rate: 7_800 },
   { name: 'Money Printer', emoji: '🖨️', cost: 3.3e8, rate: 44_000 },
+  { name: 'Bot Farm', emoji: '🤖', cost: 5.1e9, rate: 260_000 },
+  { name: 'Influencer Mansion', emoji: '🤳', cost: 7.5e10, rate: 1.6e6 },
+  { name: 'Meme Coin Rocket', emoji: '🚀', cost: 1e12, rate: 1e7 },
+  { name: 'Simulation Server', emoji: '🖥️', cost: 1.4e13, rate: 6.5e7 },
 ];
 const GEN_GROWTH = 1.15;
 export const MILESTONE = 25;
@@ -101,6 +109,7 @@ const RALLY_MS = 15 * 60_000;
 const RALLY_COOLDOWN_MS = 2 * 3_600_000;
 const DAY_MS = 86_400_000;
 const YOLO_COOLDOWN_MS = 10_000;
+const YOLO_NEWS_COOLDOWN_MS = 10 * 60_000;
 const YOLO_WIN_CHANCE = 0.47;
 /** Bet fraction → chance to also hit the jackpot. */
 export const YOLO_BETS: Record<string, { fraction: number; jackpot: number }> = {
@@ -154,6 +163,7 @@ export function newGuild(now: number): Guild {
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0, pot: 0,
     drop: 0, dropBy: '', nextDrop: 0,
     seed: Math.floor(Math.random() * 2 ** 32), stock: { price: STOCK_BASE, tick: 0, history: [] },
+    feed: { token: '', id: '', at: 0, lines: [] },
   };
 }
 
@@ -161,7 +171,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lastYolo: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1,
+    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1,
   };
 }
 
@@ -300,7 +310,7 @@ export function daily(g: Guild, p: Player, now: number): Result {
 }
 
 export function rally(g: Guild, now: number, who: string): Result {
-  if (now < g.rallyReadyAt) return { notice: `📣 The guild is still recovering — rally again <t:${Math.ceil(g.rallyReadyAt / 1000)}:R>.` };
+  if (now < g.rallyReadyAt) return { notice: `🖨️ The money printer is cooling down — ready again <t:${Math.ceil(g.rallyReadyAt / 1000)}:R>.` };
   g.rallyUntil = now + RALLY_MS;
   g.rallyReadyAt = now + RALLY_COOLDOWN_MS;
   return {
@@ -429,7 +439,9 @@ export function yolo(g: Guild, p: Player, size: string, now: number, roll: numbe
   p.coins += prize;
   g.pot -= prize;
 
-  const notable = fraction === 1 && bet >= eraGoal(g.era) / 1000;
+  // One public all-in story per player every ten minutes, so a hot streak doesn't flood the channel.
+  const notable = fraction === 1 && bet >= eraGoal(g.era) / 1000 && now - p.lastYoloNews >= YOLO_NEWS_COOLDOWN_MS;
+  if (notable) p.lastYoloNews = now;
   let notice = win ? `🎲 **Stonks!** You won ${fmt(bet)} 🪙.` : `🎲 **Rekt.** You lost ${fmt(bet)} 🪙.`;
   let announce: string | undefined;
   if (notable) {
