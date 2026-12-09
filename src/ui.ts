@@ -1,6 +1,6 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  ASCEND_ERA, GENERATORS, MILESTONE, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  ASCEND_ERA, STAR_BONUS, GENERATORS, MILESTONE, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   multiplier, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { Guild, Player } from './game.ts';
@@ -67,7 +67,7 @@ function home({ g, p, now }: Panel) {
       `**Your workshop** — ${rankName(p.lifetime)}\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
       `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${g.stock.price.toFixed(2)}` +
-      (starsFor(g.era) ? `\n🌠 **Ascension is unlocked** (+${starsFor(g.era)} ⭐) — vote under **Guild**.` : ''),
+      (starsFor(g.era) ? `\n🌠 **Ascension is unlocked** (+${starsFor(g.era) * STAR_BONUS * 100}% production forever) — vote under **Guild**.` : ''),
     ),
     section(
       `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — stronger swings`,
@@ -125,8 +125,8 @@ function guild({ g, p, userId, members, votesNeeded }: Panel) {
     }),
     separator,
     section(
-      `🌠 **Ascension** — reset the guild to Era 1, keep ⭐ forever (+10% production each)\n` +
-      (stars ? `Ascending now grants **+${stars} ⭐** · votes ${g.votes.length}/${votesNeeded}` : `-# Unlocks at Era ${ASCEND_ERA}.`),
+      `🌠 **Ascension** — reset the guild to Era 1, keep ⭐ forever (+${STAR_BONUS * 100}% production each)\n` +
+      (stars ? `Ascending now grants **+${stars} ⭐** (+${stars * STAR_BONUS * 100}% production forever) · votes ${g.votes.length}/${votesNeeded}` : `-# Unlocks at Era ${ASCEND_ERA}.`),
       button('act:ascend', voted ? 'Withdraw vote' : 'Vote to ascend', Style.Danger, !stars),
     ),
     text(`-# 👥 ${members} member${members === 1 ? "" : "s"} · 🌠 ${g.ascensions} ascensions · 🪙 ${fmt(g.lifetime)} earned all-time`),

@@ -107,7 +107,7 @@ test('ascension needs enough votes, grants stars and resets players lazily', () 
   tick(g, 10_000);
   settle(g, p);
   assert.deepEqual([p.coins, p.rate, p.gens[0]], [0, 0, 0]);
-  near(multiplier(g, 10_000), 1 + 0.1 * g.stars);
+  near(multiplier(g, 10_000), 1 + 0.25 * g.stars);
 });
 
 test('a long-idle guild catches up through many eras without hanging', () => {

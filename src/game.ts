@@ -126,7 +126,7 @@ export const STOCK_HISTORY = 24;
 const DROP_MIN_MS = 3_600_000;
 const DROP_SPREAD_MS = 2 * 3_600_000;
 export const ASCEND_ERA = 8;
-export const STAR_BONUS = 0.1;
+export const STAR_BONUS = 0.25;
 
 export const eraName = (era: number) => {
   const e = ERAS[era - 1];
