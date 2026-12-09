@@ -6,11 +6,10 @@ import {
 import type { Guild, Player } from './game.ts';
 
 export type View = 'home' | 'build' | 'guild' | 'top' | 'heist' | 'stonks';
-export type Amount = 1 | 10 | 'max';
+export type Amount = Player['buyAmount'];
 export interface TopRow { id: string; earned: number; rate: number }
 export interface Panel {
   view: View;
-  amount: Amount;
   g: Guild;
   p: Player;
   userId: string;
@@ -75,12 +74,13 @@ function home({ g, p, now }: Panel) {
       button('act:yolo:10', '🎲 YOLO 10%', Style.Secondary, p.coins < 10),
       button('act:yolo:50', '🎲 YOLO 50%', Style.Secondary, p.coins < 2),
       button('act:yolo:all', '💀 All in', Style.Danger, p.coins < 1),
-      button('nav:heist:1', '🥷 Heist', Style.Secondary),
+      button('nav:heist', '🥷 Heist', Style.Secondary),
     ),
   ];
 }
 
-function build({ g, p, now, amount }: Panel) {
+function build({ g, p, now }: Panel) {
+  const amount = p.buyAmount;
   const mult = multiplier(g, now);
   return [
     text(`**Build** · 🪙 **${fmt(p.coins)}** · +${fmt(p.rate * mult)}/s\n-# Every ${MILESTONE} of a building doubles its output.`),
@@ -192,7 +192,7 @@ export function renderPanel(panel: Panel) {
         ],
       },
       row(...NAV.map(([view, label]) =>
-        button(`nav:${view}:${panel.amount}`, label, view === panel.view ? Style.Primary : Style.Secondary))),
+        button(`nav:${view}`, label, view === panel.view ? Style.Primary : Style.Secondary))),
     ],
   };
 }

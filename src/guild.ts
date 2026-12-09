@@ -57,16 +57,14 @@ export class GuildDO extends DurableObject<Env> {
     p.seen = now;
     const who = `<@${userId}>`;
 
-    const [kind, name, ...args] = (customId ?? 'nav:home:1').split(':');
+    const [kind, name, ...args] = (customId ?? 'nav:home').split(':');
     let view: View = 'home';
-    let amount: Amount = 1;
     let result: Result | undefined;
     if (kind === 'nav') {
       view = name as View;
-      amount = parseAmount(args[0]);
     } else if (kind === 'amt') {
       view = 'build';
-      amount = parseAmount(name);
+      p.buyAmount = parseAmount(name);
     } else if (kind === 'drop') {
       const claim = claimDrop(g, p, Number(name), userId, now);
       this.persist(userId, p);
@@ -95,8 +93,7 @@ export class GuildDO extends DurableObject<Env> {
         result = trade(g, p, args[0], Number(args[1]));
       } else if (name === 'buy') {
         view = 'build';
-        amount = parseAmount(args[1]);
-        result = buyGen(g, p, Number(args[0]), amount);
+        result = buyGen(g, p, Number(args[0]), parseAmount(args[1]));
       } else {
         view = 'guild';
         result = name === 'fund' ? fund(g, p, Number(args[0]), who) : voteAscend(g, userId, this.votesNeeded(now), who);
@@ -117,7 +114,7 @@ export class GuildDO extends DurableObject<Env> {
       return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, announcements };
     }
     const data = renderPanel({
-      view, amount, g, p, userId, now, notice: result?.notice,
+      view, g, p, userId, now, notice: result?.notice,
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
