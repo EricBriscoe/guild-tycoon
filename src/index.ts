@@ -33,7 +33,9 @@ async function deliver(guild: DurableObjectStub<GuildDO>, appId: string, token: 
     // limit during a burst) is skipped: the lines stay in the feed and appear with the next edit.
     if (res.status !== 404 && res.status !== 401) return;
   }
-  const res = await send(`${token}?wait=true`, 'POST');
+  let res = await send(`${token}?wait=true`, 'POST');
+  // Discord occasionally hasn't registered the interaction yet ("Unknown Webhook"); try once more.
+  if (res.status === 404) res = await scheduler.wait(3000).then(() => send(`${token}?wait=true`, 'POST'));
   if (!res.ok) return console.warn('news not posted', res.status, await res.text());
   await guild.setFeed(token, ((await res.json()) as { id: string }).id);
 }
