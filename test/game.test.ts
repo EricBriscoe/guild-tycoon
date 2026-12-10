@@ -55,11 +55,11 @@ test('era advances mid-interval and doubles production from that moment', () => 
   const { g, p } = setup(1e9);
   buyGen(g, p, 1, 10); // 10/s
   const coins = p.coins;
-  tick(g, 1_000_000); // era 1 needs 5,000 → 500s; the remaining 500s run at ×2
+  tick(g, 200_000_000); // era 1 needs 1M → 100,000s; the remaining 100,000s run at ×2
   settle(g, p);
   assert.equal(g.era, 2);
-  near(p.coins - coins, 5_000 + 10_000);
-  near(g.progress, 10_000);
+  near(p.coins - coins, 1_000_000 + 2_000_000);
+  near(g.progress, 2_000_000);
 });
 
 test('rally boosts only while active', () => {
