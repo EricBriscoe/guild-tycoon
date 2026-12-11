@@ -1,6 +1,6 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  ASCEND_ERA, STAR_BONUS, GENERATORS, MILESTONE, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  ASCEND_ERA, STAR_BONUS, dailyAmount, GENERATORS, MILESTONE, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   multiplier, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { Guild, Player } from './game.ts';
@@ -75,7 +75,7 @@ function home({ g, p, now }: Panel) {
     ),
     row(
       button('act:work', '⚒️ Work', Style.Success),
-      button('act:daily', p.dailyDay === day ? '🎁 Claimed' : '🎁 Daily bonus', Style.Primary, p.dailyDay === day),
+      button('act:daily', p.dailyDay === day ? '🎁 Claimed' : `🎁 Daily +${fmt(dailyAmount(g, p, now))}`, Style.Primary, p.dailyDay === day),
       button('act:rally', '🖨️ Money printer', Style.Danger, now < g.rallyReadyAt),
     ),
     row(

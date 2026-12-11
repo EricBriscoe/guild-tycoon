@@ -305,12 +305,21 @@ export function fund(g: Guild, p: Player, i: number, who: string): Result {
   };
 }
 
+const nextStreak = (p: Player, day: number) => (p.dailyDay === day - 1 ? p.streak + 1 : 1);
+
+/** Half an hour of income per streak day, up to a week. */
+export function dailyAmount(g: Guild, p: Player, now: number) {
+  const day = Math.floor(now / DAY_MS);
+  const streak = p.dailyDay === day ? p.streak : nextStreak(p, day);
+  return (300 + 1800 * p.rate) * multiplier(g, now) * Math.min(streak, 7);
+}
+
 export function daily(g: Guild, p: Player, now: number): Result {
   const day = Math.floor(now / DAY_MS);
   if (p.dailyDay === day) return { notice: `🎁 Already claimed — next bonus <t:${(day + 1) * 86_400}:R>.` };
-  p.streak = p.dailyDay === day - 1 ? p.streak + 1 : 1;
+  p.streak = nextStreak(p, day);
   p.dailyDay = day;
-  const amount = (300 + 300 * p.rate) * multiplier(g, now) * Math.min(p.streak, 7);
+  const amount = dailyAmount(g, p, now);
   earn(g, p, amount);
   return { notice: `🎁 Daily bonus: +${fmt(amount)} 🪙 (day ${p.streak} streak).` };
 }
