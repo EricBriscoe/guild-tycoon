@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  autoBuy, buyGen, buyTool, claimDrop, daily, eraName, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
+  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, daily, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -31,12 +31,20 @@ export interface GameResponse {
 }
 
 const ACTIVE_MS = 48 * 3_600_000;
+const AWAY_MS = 3_600_000;
 const EPHEMERAL = 64;
 /** Interaction tokens can edit their messages for 15 minutes; rotate a little before that. */
 const FEED_MS = 13 * 60_000;
 const FEED_LINES = 10;
 const CHANNEL_MESSAGE = 4;
 const UPDATE_MESSAGE = 7;
+
+/** What happened since a returning player last played. */
+function welcomeBack(g: Guild, p: Player, away: { coins: number; run: number; seen: number }, now: number) {
+  if (!away.seen || now - away.seen < AWAY_MS) return;
+  if (p.run !== away.run) return `🌠 The guild ascended while you were away. Fresh start, now with +${g.stars * STAR_BONUS * 100}% production forever.`;
+  return `💤 Welcome back! Since <t:${Math.floor(away.seen / 1000)}:R> your workshop earned ${fmt(p.coins - away.coins)} 🪙.`;
+}
 
 /** One instance per Discord server; holds the whole guild's game state. */
 export class GuildDO extends DurableObject<Env> {
@@ -65,6 +73,7 @@ export class GuildDO extends DurableObject<Env> {
     const stockNews = tickStock(g, now);
 
     const p = this.load(userId) ?? newPlayer(g);
+    const away = { coins: p.coins, run: p.run, seen: p.seen };
     settle(g, p);
     p.seen = now;
     const who = `<@${userId}>`;
@@ -128,7 +137,7 @@ export class GuildDO extends DurableObject<Env> {
       return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish };
     }
     const data = renderPanel({
-      view, g, p, userId, now, notice: result?.notice,
+      view, g, p, userId, now, notice: result?.notice ?? welcomeBack(g, p, away, now),
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
