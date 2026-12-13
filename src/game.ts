@@ -29,6 +29,12 @@ export interface Guild {
   /** Seeds this guild's $MEME price history. */
   seed: number;
   stock: { price: number; tick: number; history: number[] };
+  /** Raid boss everyone fights with Work, or null; it escapes at `until`. */
+  boss: { name: string; hp: number; maxHp: number; until: number; dmg: Record<string, number> } | null;
+  /** When the next boss is due, or 0 if unscheduled. */
+  nextBoss: number;
+  /** Boss loot waiting for each fighter to collect on their next action. */
+  loot: Record<string, number>;
   /** The public news message currently being edited in place, and its lines. */
   feed: { token: string; id: string; at: number; lines: string[] };
 }
@@ -123,6 +129,13 @@ const HEIST_CHANCE = 0.4;
 const STOCK_BASE = 100;
 export const STOCK_TICK_MS = 15 * 60_000;
 export const STOCK_HISTORY = 24;
+const BOSS_MIN_MS = 3 * 3_600_000;
+const BOSS_SPREAD_MS = 3 * 3_600_000;
+const BOSS_MS = 20 * 60_000;
+/** Boss HP in seconds of the whole guild's production: two or three people swinging for five to ten minutes. */
+const BOSS_HP_SECONDS = 400;
+const BOSS_LOOT = 2;
+const BOSSES = ['The Rug Puller', 'Paper-Hands Pete', 'The Margin Call', 'Gas Fee Goblin', 'The Bear Market', 'FUD Hydra', 'The Exit Scammer', 'Bag Holder Prime'];
 const DROP_MIN_MS = 3_600_000;
 const DROP_SPREAD_MS = 2 * 3_600_000;
 export const ASCEND_ERA = 8;
@@ -167,7 +180,7 @@ export function newGuild(now: number): Guild {
   return {
     era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0, pot: 0,
-    drop: 0, dropBy: '', nextDrop: 0,
+    drop: 0, dropBy: '', nextDrop: 0, boss: null, nextBoss: 0, loot: {},
     seed: Math.floor(Math.random() * 2 ** 32), stock: { price: STOCK_BASE, tick: 0, history: [] },
     feed: { token: '', id: '', at: 0, lines: [] },
   };
@@ -376,6 +389,48 @@ export function claimDrop(g: Guild, p: Player, id: number, userId: string, now: 
   const amount = Math.max(500, g.rate * 600) * multiplier(g, now);
   earn(g, p, amount);
   return { claimed: true, notice: `${EMOJI.jpow} <@${userId}> cashed the stimulus check: **+${fmt(amount)} 🪙**` };
+}
+
+/** Spawn a raid boss every few hours of activity. */
+export function rollBoss(g: Guild, now: number, roll: number): string | undefined {
+  const due = g.nextBoss > 0 && now >= g.nextBoss && !g.boss;
+  if (g.nextBoss === 0 || due) g.nextBoss = now + BOSS_MIN_MS + roll * BOSS_SPREAD_MS;
+  if (!due) return;
+  const hp = Math.max(1000, g.rate * BOSS_HP_SECONDS) * multiplier(g, now);
+  const name = BOSSES[Math.floor(roll * 1e6) % BOSSES.length];
+  g.boss = { name, hp, maxHp: hp, until: now + BOSS_MS, dmg: {} };
+  return `👹 **${name}** is attacking the guild! **${fmt(hp)} HP**, escapes <t:${Math.ceil(g.boss.until / 1000)}:R>. Every **Work** swing in \`/tycoon\` hits it. Beat it together and everyone who fought gets ${BOSS_LOOT}× their damage back as loot.`;
+}
+
+/** Work swings damage the boss; returns news when it goes down. */
+export function hitBoss(g: Guild, userId: string, amount: number, now: number): string | undefined {
+  const b = g.boss;
+  if (!b || now >= b.until || amount <= 0) return;
+  const hit = Math.min(amount, b.hp);
+  b.hp -= hit;
+  b.dmg[userId] = (b.dmg[userId] ?? 0) + hit;
+  if (b.hp > 0) return;
+  g.boss = null;
+  const ranked = Object.entries(b.dmg).sort((x, y) => y[1] - x[1]);
+  for (const [id, dmg] of ranked) g.loot[id] = (g.loot[id] ?? 0) + BOSS_LOOT * dmg;
+  const [mvp, mvpDmg] = ranked[0];
+  return `⚔️ **${b.name}** is down! ${ranked.length} fighter${ranked.length > 1 ? 's' : ''} split **${fmt(BOSS_LOOT * b.maxHp)} 🪙**. MVP <@${mvp}> with ${Math.round((100 * mvpDmg) / b.maxHp)}% of the damage.`;
+}
+
+/** A boss that outlasts its timer escapes. */
+export function tickBoss(g: Guild, now: number): string | undefined {
+  const b = g.boss;
+  if (!b || now < b.until) return;
+  g.boss = null;
+  return `💨 **${b.name}** escaped with ${Math.ceil((100 * b.hp) / b.maxHp)}% HP left. ${EMOJI.lost}`;
+}
+
+export function collectLoot(g: Guild, p: Player, userId: string): string | undefined {
+  const amount = g.loot[userId];
+  if (!amount) return;
+  delete g.loot[userId];
+  earn(g, p, amount);
+  return `⚔️ Boss loot collected: **+${fmt(amount)} 🪙**`;
 }
 
 /** Deterministic uniform [0, 1) noise, so price history never has to be stored or ticked in the background. */

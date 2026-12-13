@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, rollDrop, tickStock, trade, settle, starsFor, tick, voteAscend, work, yolo, heist,
+  claimDrop, collectLoot, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, voteAscend, work, yolo, heist,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -183,4 +183,27 @@ test('$MEME stays in bounds, and trades convert at the current price', () => {
 
 test('number formatting', () => {
   assert.deepEqual([0.1, 15, 999, 1500, 1.234e6, 1e36].map(fmt), ['0.1', '15', '999', '1.5K', '1.23M', '1.00e36']);
+});
+
+test('raid boss: spawns on schedule, splits loot by damage, or escapes', () => {
+  const { g, p } = setup();
+  g.rate = 10;
+  assert.equal(rollBoss(g, 1000, 0), undefined); // schedules the first one
+  assert.ok(rollBoss(g, g.nextBoss, 0)); // 4,000 HP
+  const hp = g.boss!.maxHp;
+  assert.equal(hp, 4000);
+  assert.equal(hitBoss(g, 'a', 3000, g.boss!.until - 1), undefined);
+  assert.ok(hitBoss(g, 'b', 99_999, g.boss!.until - 1)?.includes('MVP <@a>'));
+  assert.equal(g.boss, null);
+  near(g.loot.a, 6000);
+  near(g.loot.b, 2000); // only the damage that landed counts
+  collectLoot(g, p, 'a');
+  near(p.coins, 6000);
+  assert.equal(g.loot.a, undefined);
+
+  assert.ok(rollBoss(g, g.nextBoss, 0));
+  hitBoss(g, 'a', 100, g.boss!.until - 1);
+  assert.equal(tickBoss(g, g.boss!.until - 1), undefined);
+  assert.ok(tickBoss(g, g.boss!.until)?.includes('escaped'));
+  assert.equal(g.boss, null);
 });

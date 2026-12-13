@@ -55,10 +55,15 @@ function header({ g, now }: Panel) {
   );
 }
 
-function home({ g, p, now }: Panel) {
+function home({ g, p, userId, now }: Panel) {
   const day = Math.floor(now / 86_400_000);
   const cost = toolCost(p.tool);
+  const boss = g.boss && now < g.boss.until ? g.boss : null;
   return [
+    ...(boss ? [text(
+      `👹 **${boss.name}** ${bar(boss.hp / boss.maxHp, 12)} ${fmt(boss.hp)} HP · escapes <t:${Math.ceil(boss.until / 1000)}:R>\n` +
+      `-# Every Work swing hits it · your damage ${fmt(boss.dmg[userId] ?? 0)} · ${Object.keys(boss.dmg).length} fighting`,
+    )] : []),
     ...(p.lifetime ? [] : [text(
       '👋 **Welcome!** Grab your **daily bonus**, spend it under **Build**, and hit **Work** for more. ' +
       'Everything the server earns pushes the era bar — each new era doubles everyone\'s income.',
@@ -74,7 +79,7 @@ function home({ g, p, now }: Panel) {
       button('act:tool', `Upgrade · ${fmt(cost)}`, Style.Secondary, p.coins < cost),
     ),
     row(
-      button('act:work', '⚒️ Work', Style.Success),
+      button('act:work', boss ? '⚔️ Attack' : '⚒️ Work', Style.Success),
       button('act:daily', p.dailyDay === day ? '🎁 Claimed' : `🎁 Daily +${fmt(dailyAmount(g, p, now))}`, Style.Primary, p.dailyDay === day),
       button('act:rally', '🖨️ Money printer', Style.Danger, now < g.rallyReadyAt),
     ),

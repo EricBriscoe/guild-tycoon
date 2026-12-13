@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, daily, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
+  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, hitBoss, rollBoss, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -71,10 +71,12 @@ export class GuildDO extends DurableObject<Env> {
     const before = { era: g.era, ascensions: g.ascensions };
     tick(g, now);
     const stockNews = tickStock(g, now);
+    const escaped = tickBoss(g, now);
 
     const p = this.load(userId) ?? newPlayer(g);
     const away = { coins: p.coins, run: p.run, seen: p.seen };
     settle(g, p);
+    const loot = collectLoot(g, p, userId);
     p.seen = now;
     const who = `<@${userId}>`;
 
@@ -107,7 +109,11 @@ export class GuildDO extends DurableObject<Env> {
         : heist(g, p, mark, now, Math.random(), who, `<@${target}>`);
       if (mark) this.save(target!, mark);
     } else if (kind === 'act') {
-      if (name === 'work') result = work(g, p, now, Math.random());
+      if (name === 'work') {
+        const before = p.coins;
+        result = work(g, p, now, Math.random());
+        result.announce = hitBoss(g, userId, p.coins - before, now);
+      }
       else if (name === 'tool') result = buyTool(p);
       else if (name === 'daily') result = daily(g, p, now);
       else if (name === 'rally') result = rally(g, now, who);
@@ -129,15 +135,16 @@ export class GuildDO extends DurableObject<Env> {
 
     settle(g, p); // resets the player straight away if their vote just ascended the guild
     const drop = rollDrop(g, userId, now, Math.random());
-    const news = [result?.announce, ...this.eraNews(before), stockNews, drop].filter((line) => line !== undefined);
-    const publish = this.publish(news, drop !== undefined, token, now);
+    const boss = rollBoss(g, now, Math.random());
+    const news = [result?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
+    const publish = this.publish(news, drop !== undefined || boss !== undefined, token, now);
     this.persist(userId, p);
 
     if (command === 'top') {
       return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish };
     }
     const data = renderPanel({
-      view, g, p, userId, now, notice: result?.notice ?? welcomeBack(g, p, away, now),
+      view, g, p, userId, now, notice: [loot, result?.notice ?? welcomeBack(g, p, away, now)].filter(Boolean).join('\n> ') || undefined,
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
