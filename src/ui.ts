@@ -7,7 +7,7 @@ import type { Guild, Player } from './game.ts';
 
 export type View = 'home' | 'build' | 'guild' | 'top' | 'heist' | 'stonks';
 export type Amount = Player['buyAmount'];
-export interface TopRow { id: string; earned: number; rate: number }
+export interface TopRow { id: string; earned: number; rate: number; wins: number }
 export interface Panel {
   view: View;
   g: Guild;
@@ -51,7 +51,8 @@ function header({ g, now }: Panel) {
   return text(
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
-    `-# ⭐ ${g.stars} stars · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}`,
+    `-# ⭐ ${g.stars} stars · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}\n` +
+    `-# 🏁 Season ${g.season} ends <t:${g.seasonEnds / 1000}:R> · top earner wins the champion role`,
   );
 }
 
@@ -179,14 +180,14 @@ export function leaderboard(top: TopRow[], mult: number) {
   if (!top.length) return '*Nobody has earned anything yet — be the first with `/tycoon`.*';
   const medals = ['🥇', '🥈', '🥉'];
   return top
-    .map((r, i) => `${medals[i] ?? `**${i + 1}.**`} <@${r.id}> — ${fmt(r.earned)} 🪙 · +${fmt(r.rate * mult)}/s`)
+    .map((r, i) => `${medals[i] ?? `**${i + 1}.**`} <@${r.id}>${r.wins ? ` 🏆×${r.wins}` : ''} — ${fmt(r.earned)} 🪙 · +${fmt(r.rate * mult)}/s`)
     .join('\n');
 }
 
 const VIEWS: Record<View, (panel: Panel) => object[]> = {
   home, build, guild, heist, stonks,
   top: ({ top, shame, g, now }) => [
-    text(`**Top contributors this ascension**\n${leaderboard(top, multiplier(g, now))}`),
+    text(`**Season ${g.season} leaderboard** — ends <t:${g.seasonEnds / 1000}:R>\n${leaderboard(top, multiplier(g, now))}`),
     ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost to YOLO\n${shame.map((r) => `<@${r.id}> — ${fmt(r.earned)} 🪙`).join('\n')}`)] : []),
   ],
 };
@@ -240,7 +241,8 @@ export function renderTop(g: Guild, now: number, top: TopRow[]) {
       accent_color: ACCENT,
       components: [text(
         `## 🏆 Guild Tycoon — ${eraName(g.era)}\n` +
-        `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙 · ⭐ ${g.stars}\n\n` +
+        `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙 · ⭐ ${g.stars}\n` +
+        `🏁 Season ${g.season} ends <t:${g.seasonEnds / 1000}:R>\n\n` +
         leaderboard(top, multiplier(g, now)),
       )],
     }],

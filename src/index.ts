@@ -1,4 +1,4 @@
-import type { GameResponse, GuildDO, Publish } from './guild.ts';
+import type { Crown, GameResponse, GuildDO, Publish } from './guild.ts';
 
 export { GuildDO } from './guild.ts';
 
@@ -40,6 +40,30 @@ async function deliver(guild: DurableObjectStub<GuildDO>, appId: string, token: 
   await guild.setFeed(token, ((await res.json()) as { id: string }).id);
 }
 
+const CHAMPION_ROLE = '🏆 Tycoon Champion';
+
+/** Hand the champion role to the season's winner, creating the role the first time. Needs Manage Roles. */
+async function crown(guildId: string, botToken: string, { winner, previous }: Crown) {
+  const api = (path: string, method = 'GET', body?: object) =>
+    fetch(`https://discord.com/api/v10/guilds/${guildId}/${path}`, {
+      method,
+      headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json', 'x-audit-log-reason': 'Guild Tycoon season champion' },
+      body: body && JSON.stringify(body),
+    });
+  const roles = (await (await api('roles')).json()) as { id: string; name: string }[];
+  let role = roles.find((r) => r.name === CHAMPION_ROLE);
+  if (!role) {
+    const res = await api('roles', 'POST', { name: CHAMPION_ROLE, color: 0xf2b33d, hoist: true });
+    if (!res.ok) return console.warn('champion role not created', res.status, await res.text());
+    role = (await res.json()) as { id: string; name: string };
+  }
+  for (const [id, method] of [[previous, 'DELETE'], [winner, 'PUT']] as const) {
+    if (!id) continue;
+    const res = await api(`members/${id}/roles/${role.id}`, method);
+    if (!res.ok) console.warn('champion role not updated', method, res.status, await res.text());
+  }
+}
+
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     if (request.method !== 'POST') return new Response('Guild Tycoon is running. Use /tycoon in your Discord server.');
@@ -53,7 +77,7 @@ export default {
     }
 
     const guild = env.GUILD.get(env.GUILD.idFromName(interaction.guild_id));
-    const { response, publish }: GameResponse = await guild.interact({
+    const { response, publish, crown: champion }: GameResponse = await guild.interact({
       userId: interaction.member.user.id,
       command: interaction.type === COMPONENT ? undefined : interaction.data.name,
       customId: interaction.data.custom_id,
@@ -64,6 +88,7 @@ export default {
     // Usage log for tuning: which actions people actually use. No user ids.
     console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, news: publish ? (publish.edit ? 'edit' : 'post') : undefined }));
     if (publish) ctx.waitUntil(deliver(guild, interaction.application_id, interaction.token, publish));
+    if (champion) ctx.waitUntil(crown(interaction.guild_id, env.DISCORD_TOKEN, champion));
     return Response.json(response);
   },
 } satisfies ExportedHandler<Env>;

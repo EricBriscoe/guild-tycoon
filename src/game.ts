@@ -35,6 +35,11 @@ export interface Guild {
   nextBoss: number;
   /** Boss loot waiting for each fighter to collect on their next action. */
   loot: Record<string, number>;
+  /** Weekly seasons: the current one's number and when it ends. */
+  season: number;
+  seasonEnds: number;
+  /** Last season's winner, who holds the champion role. */
+  champion: string;
   /** The public news message currently being edited in place, and its lines. */
   feed: { token: string; id: string; at: number; lines: string[] };
 }
@@ -43,7 +48,12 @@ export interface Player {
   /** Ascension count this player's progress belongs to. */
   run: number;
   coins: number;
+  /** Coins earned this season; the season leaderboard ranks by it. */
   earned: number;
+  /** Season `earned` belongs to. */
+  season: number;
+  /** Seasons won. */
+  wins: number;
   lifetime: number;
   gens: number[];
   tool: number;
@@ -136,6 +146,9 @@ const BOSS_MS = 20 * 60_000;
 const BOSS_HP_SECONDS = 400;
 const BOSS_LOOT = 2;
 const BOSSES = ['The Rug Puller', 'Paper-Hands Pete', 'The Margin Call', 'Gas Fee Goblin', 'The Bear Market', 'FUD Hydra', 'The Exit Scammer', 'Bag Holder Prime'];
+const WEEK_MS = 7 * DAY_MS;
+/** Seasons end Mondays at 00:00 UTC (Sunday evening in the Americas). The epoch was a Thursday. */
+const SEASON_OFFSET_MS = 4 * DAY_MS;
 const DROP_MIN_MS = 3_600_000;
 const DROP_SPREAD_MS = 2 * 3_600_000;
 export const ASCEND_ERA = 8;
@@ -180,7 +193,7 @@ export function newGuild(now: number): Guild {
   return {
     era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0, pot: 0,
-    drop: 0, dropBy: '', nextDrop: 0, boss: null, nextBoss: 0, loot: {},
+    drop: 0, dropBy: '', nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '',
     seed: Math.floor(Math.random() * 2 ** 32), stock: { price: STOCK_BASE, tick: 0, history: [] },
     feed: { token: '', id: '', at: 0, lines: [] },
   };
@@ -188,7 +201,7 @@ export function newGuild(now: number): Guild {
 
 export function newPlayer(g: Guild): Player {
   return {
-    run: g.ascensions, coins: 0, earned: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
+    run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
     lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1,
   };
@@ -229,8 +242,9 @@ export function tick(g: Guild, now: number) {
 
 /** Credit a player's passive income since they last settled. Call after `tick`. */
 export function settle(g: Guild, p: Player) {
+  if (p.season !== g.season) Object.assign(p, { season: g.season, earned: 0 });
   if (p.run !== g.ascensions) {
-    Object.assign(p, { run: g.ascensions, coins: 0, earned: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0, shares: 0, invested: 0 });
+    Object.assign(p, { run: g.ascensions, coins: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0, shares: 0, invested: 0 });
   } else {
     const gain = p.rate * (g.idx - p.idx);
     p.coins += gain;
@@ -358,14 +372,36 @@ export function voteAscend(g: Guild, userId: string, needed: number, who: string
   g.votes.push(userId);
   if (g.votes.length < needed) return { notice: `🗳️ Vote cast (${g.votes.length}/${needed}).`, announce: `🗳️ ${who} voted to **ascend** the guild (${g.votes.length}/${needed}) for +${stars} ⭐. Vote in \`/tycoon\` → Guild.` };
   const era = g.era;
-  Object.assign(g, {
-    stars: g.stars + stars, ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0,
-    projects: freshProjects(), votes: [],
-  });
+  ascend(g, stars);
   return {
     notice: `🌠 The guild ascended! +${stars} ⭐`,
     announce: `🌠 **The guild has ascended** from the ${eraName(era)}! +${stars} ⭐ (now ${g.stars} — +${Math.round(g.stars * STAR_BONUS * 100)}% production forever). Everyone starts fresh in the ${eraName(1)}.`,
   };
+}
+
+/** Reset the guild to Era 1, banking stars. Boss fights and loot don't carry into the new run. */
+function ascend(g: Guild, stars: number) {
+  Object.assign(g, {
+    stars: g.stars + stars, ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0,
+    projects: freshProjects(), votes: [], boss: null, loot: {},
+  });
+}
+
+export const nextSeasonEnd = (t: number) => (Math.floor((t - SEASON_OFFSET_MS) / WEEK_MS) + 1) * WEEK_MS + SEASON_OFFSET_MS;
+
+/** Close the season: crown the top earner, bank any stars it earned and start everyone fresh. */
+export function endSeason(g: Guild, now: number, podium: { id: string; earned: number }[]): string {
+  const stars = starsFor(g.era);
+  const season = g.season;
+  ascend(g, stars);
+  g.season++;
+  g.seasonEnds = nextSeasonEnd(now);
+  const [first, ...rest] = podium;
+  if (first) g.champion = first.id;
+  return `🏁 **Season ${season} is over!** ` +
+    (first ? `🏆 <@${first.id}> is the champion with ${fmt(first.earned)} 🪙 earned` + rest.map((r, i) => `, ${['🥈', '🥉'][i]} <@${r.id}>`).join('') + '. ' : '') +
+    (stars ? `The guild banked +${stars} ⭐. ` : '') +
+    `**Season ${g.season}** starts now: everyone is back to zero, ends <t:${g.seasonEnds / 1000}:R>.`;
 }
 
 /**

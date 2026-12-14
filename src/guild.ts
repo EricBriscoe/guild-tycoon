@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, hitBoss, rollBoss, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
+  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, endSeason, hitBoss, nextSeasonEnd, rollBoss, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -24,13 +24,21 @@ export interface Publish {
   edit?: { token: string; id: string };
   body: object;
 }
+/** Move the champion role from last season's winner to the new one. */
+export interface Crown {
+  winner?: string;
+  previous?: string;
+}
 export interface GameResponse {
   /** Discord interaction response. */
   response: object;
   publish?: Publish;
+  crown?: Crown;
 }
 
 const ACTIVE_MS = 48 * 3_600_000;
+/** A new guild's first season runs at least this long. */
+const FIRST_SEASON_MS = 2 * 86_400_000;
 const AWAY_MS = 3_600_000;
 const EPHEMERAL = 64;
 /** Interaction tokens can edit their messages for 15 minutes; rotate a little before that. */
@@ -70,6 +78,9 @@ export class GuildDO extends DurableObject<Env> {
     const now = Date.now();
     const before = { era: g.era, ascensions: g.ascensions };
     tick(g, now);
+    const previous = g.champion;
+    const seasonNews = this.endSeason(now);
+    const crown = seasonNews ? { winner: g.champion || undefined, previous: previous !== g.champion ? previous || undefined : undefined } : undefined;
     const stockNews = tickStock(g, now);
     const escaped = tickBoss(g, now);
 
@@ -97,9 +108,9 @@ export class GuildDO extends DurableObject<Env> {
         if (live) g.feed.lines = [...g.feed.lines, claim.notice].slice(-FEED_LINES);
         response = { type: UPDATE_MESSAGE, data: renderFeed(live ? g.feed.lines : [claim.notice], 0) };
       }
-      const publish = this.publish(this.eraNews(before), false, token, now);
+      const publish = this.publish([seasonNews, ...this.eraNews(before)].filter((line) => line !== undefined), false, token, now);
       this.persist(userId, p);
-      return { response, publish };
+      return { response, publish, crown };
     } else if (kind === 'heist') {
       view = 'heist';
       const mark = target && target !== userId ? this.load(target) : undefined;
@@ -136,12 +147,12 @@ export class GuildDO extends DurableObject<Env> {
     settle(g, p); // resets the player straight away if their vote just ascended the guild
     const drop = rollDrop(g, userId, now, Math.random());
     const boss = rollBoss(g, now, Math.random());
-    const news = [result?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
-    const publish = this.publish(news, drop !== undefined || boss !== undefined, token, now);
+    const news = [seasonNews, result?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
+    const publish = this.publish(news, drop !== undefined || boss !== undefined || seasonNews !== undefined, token, now);
     this.persist(userId, p);
 
     if (command === 'top') {
-      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish };
+      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish, crown };
     }
     const data = renderPanel({
       view, g, p, userId, now, notice: [loot, result?.notice ?? welcomeBack(g, p, away, now)].filter(Boolean).join('\n> ') || undefined,
@@ -150,7 +161,21 @@ export class GuildDO extends DurableObject<Env> {
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
       votesNeeded: view === 'guild' ? this.votesNeeded(now) : 0,
     });
-    return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, publish };
+    return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, publish, crown };
+  }
+
+  /** Close the season once its week is up, crediting the champion's win. */
+  private endSeason(now: number) {
+    const g = this.g;
+    if (!g.seasonEnds) g.seasonEnds = nextSeasonEnd(now + FIRST_SEASON_MS);
+    if (now < g.seasonEnds) return;
+    const podium = this.top().slice(0, 3);
+    const champion = podium[0] && this.load(podium[0].id);
+    if (champion) {
+      champion.wins++;
+      this.save(podium[0].id, champion);
+    }
+    return endSeason(g, now, podium);
   }
 
   /** Called by the Worker after it posts a new news message. */
@@ -219,17 +244,19 @@ export class GuildDO extends DurableObject<Env> {
     return Math.max(1, Math.min(3, Math.ceil(active / 2)));
   }
 
+  /** This season's top earners, counting passive income they haven't collected yet. */
   private top(): TopRow[] {
     return this.sql.exec<TopRow & Record<string, SqlStorageValue>>(
-      `SELECT id, earned + rate * (? - idx) AS earned, rate FROM players
-       WHERE run = ? ORDER BY 2 DESC LIMIT 10`,
-      this.g.idx, this.g.ascensions,
+      `SELECT id, earned + IIF(run = ?2, rate * (?1 - idx), 0) AS earned, IIF(run = ?2, rate, 0) AS rate,
+         COALESCE(json_extract(data, '$.wins'), 0) AS wins
+       FROM players WHERE COALESCE(json_extract(data, '$.season'), ?3) = ?3 ORDER BY 2 DESC LIMIT 10`,
+      this.g.idx, this.g.ascensions, this.g.season,
     ).toArray();
   }
 
   private shame(): TopRow[] {
     return this.sql.exec<TopRow & Record<string, SqlStorageValue>>(
-      `SELECT id, json_extract(data, '$.yoloLost') AS earned, rate FROM players
+      `SELECT id, json_extract(data, '$.yoloLost') AS earned, rate, 0 AS wins FROM players
        WHERE json_extract(data, '$.yoloLost') >= 1 ORDER BY 2 DESC LIMIT 3`,
     ).toArray();
   }

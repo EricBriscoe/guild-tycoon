@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, voteAscend, work, yolo, heist,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, voteAscend, work, yolo, heist,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -206,4 +206,18 @@ test('raid boss: spawns on schedule, splits loot by damage, or escapes', () => {
   assert.equal(tickBoss(g, g.boss!.until - 1), undefined);
   assert.ok(tickBoss(g, g.boss!.until)?.includes('escaped'));
   assert.equal(g.boss, null);
+});
+
+test('seasons end on Mondays, crown the top earner and start everyone fresh', () => {
+  const sunday = Date.UTC(2026, 11, 13, 12);
+  assert.equal(nextSeasonEnd(sunday), Date.UTC(2026, 11, 14));
+  const { g, p } = setup(1000);
+  buyGen(g, p, 0, 1);
+  work(g, p, 5000, 0.99);
+  g.era = 9;
+  const news = endSeason(g, sunday, [{ id: 'a', earned: 5 }, { id: 'b', earned: 1 }]);
+  assert.match(news, /Season 1 is over.*<@a> is the champion.*🥈 <@b>.*Season 2/);
+  assert.deepEqual([g.season, g.champion, g.era, g.stars, g.seasonEnds], [2, 'a', 1, starsFor(9), Date.UTC(2026, 11, 14)]);
+  settle(g, p);
+  assert.deepEqual([p.season, p.earned, p.coins, p.rate], [2, 0, 0, 0]);
 });

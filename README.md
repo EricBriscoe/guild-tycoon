@@ -26,6 +26,9 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   doesn't flood the channel.
 - From Era 8 the guild can vote to **ascend**: everyone restarts at Era 1, and the guild keeps stars
   that boost production permanently.
+- Every week is a **season**, ending Monday 00:00 UTC. The member who earned the most that week wins
+  the 🏆 Tycoon Champion role, the guild banks any stars it has reached, and everyone restarts at
+  Era 1.
 
 ## Development
 
@@ -46,5 +49,5 @@ Game rules live in `src/game.ts` (pure functions), rendering in `src/ui.ts`, per
    developer portal.
 3. Register the slash commands once, with `DISCORD_APP_ID` and `DISCORD_TOKEN` in `.dev.vars` or the
    environment: `npm run register`.
-
-The bot token is only used to register commands; the Worker itself needs no secrets.
+4. Give the Worker the bot token (`npx wrangler secret put DISCORD_TOKEN`) and the bot the
+   **Manage Roles** permission, so it can hand out the season champion role.
