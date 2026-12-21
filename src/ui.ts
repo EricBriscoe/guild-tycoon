@@ -57,17 +57,18 @@ function header({ g, now }: Panel) {
 
 const BADGE_KEYS = Object.keys(BADGES) as BadgeKey[];
 
-/** The badge tier this player is closest to earning. */
 const badge = ({ key, tier, need, have }: ReturnType<typeof nextBadge>) =>
   `${badgeName(key, tier)} at ${fmt(need)} ${BADGES[key].counts} (${fmt(have)}/${fmt(need)})`;
 
+/** A badge this player hasn't started, so they try something new; otherwise the tier they're closest to. */
 function nextBadge(p: Player) {
   const goals = BADGE_KEYS.map((key) => {
     const tier = badgeTier(key, p.stats[key]) + 1;
     const need = BADGES[key].base * 10 ** (tier - 1);
     return { key, tier, need, have: p.stats[key] ?? 0 };
   });
-  return goals.reduce((best, goal) => (goal.have / goal.need > best.have / best.need ? goal : best));
+  const score = ({ tier, have, need }: (typeof goals)[number]) => (tier === 1 ? 1 : 0) + have / need;
+  return goals.reduce((best, goal) => (score(goal) > score(best) ? goal : best));
 }
 
 function home({ g, p, userId, now }: Panel) {
