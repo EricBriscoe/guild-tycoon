@@ -1,6 +1,6 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { BadgeKey, Guild, Player } from './game.ts';
@@ -50,7 +50,7 @@ function header({ g, now }: Panel) {
   return text(
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
-    `-# ⭐ ${g.stars} stars · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}\n` +
+    `-# ⭐ ${g.stars} stars · 🏔️ record Era ${g.record} · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}\n` +
     `-# 🏁 Season ${g.season}: ${contest(g.season).emoji} ${contest(g.season).title} week, ends <t:${g.seasonEnds / 1000}:R> · ${g.mutators.map((i) => MUTATORS[i].emoji + ' ' + MUTATORS[i].name).join(' · ')}`,
   );
 }
@@ -134,7 +134,7 @@ function build({ g, p, now }: Panel) {
 }
 
 function guild({ g, p, members }: Panel) {
-  const stars = starsFor(g.era);
+  const stars = starsFor(g);
   return [
     text(`**Guild projects** · your 🪙 **${fmt(p.coins)}**\n-# Shared by everyone. Donations fill the bar; projects reset each season.`),
     ...PROJECTS.map((project, i) => {
@@ -149,8 +149,8 @@ function guild({ g, p, members }: Panel) {
     separator,
     text(
       `🏁 **Season ${g.season}** ends <t:${g.seasonEnds / 1000}:R>. This week's crown, and the 🏆 Tycoon Champion role, goes to the ${crown(g)}. Then everyone restarts at Era 1. ` +
-      `The guild keeps ⭐ for the era it reached (+${STAR_BONUS * 100}% production each): ` +
-      (stars ? `**+${stars} ⭐** if the season ended now.` : `stars start at Era ${STAR_ERA}.`) +
+      `🏔️ The guild record is Era ${g.record}. Reaching Era ${starFloor(g)} banks ⭐ (×${STAR_BONUS} production each, forever), more for each era past it: ` +
+      (stars ? `**+${stars} ⭐** if the season ended now.` : `none yet.`) +
       `\n**This week:** ${mutatorList(g)}`,
     ),
     text(`-# 👥 ${members} member${members === 1 ? "" : "s"} · 🏁 ${g.season - 1} season${g.season === 2 ? '' : 's'} played · 🪙 ${fmt(g.lifetime)} earned all-time`),

@@ -8,6 +8,8 @@ export interface Guild {
   era: number;
   progress: number;
   stars: number;
+  /** Highest era any finished season reached. */
+  record: number;
   ascensions: number;
   idx: number;
   lastTick: number;
@@ -114,6 +116,10 @@ export const PROJECTS = [
 const ERAS = [
   ['🪵', 'Stick'], ['🪨', 'Stone'], ['🥉', 'Bronze'], ['⚒️', 'Iron'], ['🚂', 'Steam'], ['💡', 'Electric'],
   ['⚛️', 'Atomic'], ['💾', 'Digital'], ['🚀', 'Space'], ['🌟', 'Stellar'], ['🌌', 'Galactic'], ['🧿', 'Quantum'],
+  ['🕳️', 'Singularity'], ['🌀', 'Multiverse'], ['🦍', 'Ape'], ['💎', 'Diamond'], ['🌙', 'Moon'], ['🪐', 'Saturn'],
+  ['☀️', 'Dyson'], ['🧬', 'Synthetic'], ['🤖', 'Machine'], ['🧠', 'Galaxy Brain'], ['🐉', 'Mythic'], ['🏛️', 'Olympian'],
+  ['⏳', 'Chrono'], ['🌈', 'Prismatic'], ['🎲', 'Probability'], ['🧊', 'Absolute Zero'], ['🔥', 'Heat Death'], ['🥚', 'Cosmic Egg'],
+  ['👁️', 'Omniscient'], ['📜', 'Ascended'], ['🌊', 'Infinite'], ['🪞', 'Mirror'], ['🎭', 'Simulation'], ['🐸', 'Final Meme'],
 ];
 const TOOLS = ['Bare Hands', 'Wooden Mallet', 'Iron Hammer', 'Steel Toolkit', 'Power Drill', 'Laser Cutter', 'Nanoforge'];
 const RANKS = ['Lurker', 'Shitposter', 'Memelord', 'Degenerate', 'Whale', 'Magnate', 'Tycoon', 'Legend'];
@@ -170,7 +176,9 @@ const DROP_SPREAD_MS = 2 * 3_600_000;
 const DROP_OPEN_MS = 10 * 60_000;
 /** Seasons bank stars once the guild reaches this era. */
 export const STAR_ERA = 8;
-export const STAR_BONUS = 0.25;
+/** Each star multiplies production, compounding. */
+export const STAR_BONUS = 1.07;
+const STARS_PER_ERA = 5;
 
 /** Each badge has endless tiers: tier N needs `base` × 10^(N-1) of its action. */
 export const BADGES = {
@@ -273,11 +281,13 @@ export const rankName = (lifetime: number) =>
   RANKS[Math.min(RANKS.length - 1, Math.floor(Math.log10(Math.max(1, lifetime)) / 2.5))];
 
 export const eraGoal = (era: number) => 1_000_000 * 100 ** (era - 1);
-export const starsFor = (era: number) => (era < STAR_ERA ? 0 : (era - STAR_ERA + 2) ** 2);
+/** Seasons bank ⭐ for getting within one era of the guild record, and more for each era past it. */
+export const starFloor = (g: Guild) => Math.max(STAR_ERA, g.record - 1);
+export const starsFor = (g: Guild) => (g.era < starFloor(g) ? 0 : STARS_PER_ERA * (g.era - starFloor(g) + 1));
 export const rallyMult = (g: Guild) => 2 + 0.5 * g.projects[2].level;
 export const rallyActive = (g: Guild, now: number) => now < g.rallyUntil;
 export const multiplier = (g: Guild, now: number) =>
-  2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * (1 + STAR_BONUS * g.stars) * (rallyActive(g, now) ? rallyMult(g) : 1);
+  2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * STAR_BONUS ** g.stars * (rallyActive(g, now) ? rallyMult(g) : 1);
 
 export const toolCost = (level: number) => 200 * 12 ** level;
 export const projectCost = (g: Guild, i: number, level: number) => PROJECTS[i].cost * PROJECTS[i].growth ** level * mods(g).project;
@@ -302,7 +312,7 @@ const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 
 export function newGuild(now: number): Guild {
   return {
-    era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
+    era: 1, progress: 0, stars: 0, record: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, lifetime: 0, pot: 0,
     drop: 0, dropBy: '', dropClaims: [], nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '', mutators: [],
     seed: Math.floor(Math.random() * 2 ** 32), stock: { price: STOCK_BASE, tick: 0, history: [] },
@@ -490,17 +500,18 @@ export const nextSeasonEnd = (t: number) => (Math.floor((t - SEASON_OFFSET_MS) /
  * Bumping `ascensions` resets each player lazily on their next settle; boss fights and loot don't carry over.
  */
 export function endSeason(g: Guild, now: number, podium: { id: string; score: number }[]): string {
-  const stars = starsFor(g.era);
+  const stars = starsFor(g);
+  const record = g.era > g.record;
   const season = g.season + 1;
   Object.assign(g, {
-    stars: g.stars + stars, ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), boss: null, loot: {},
+    stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), boss: null, loot: {},
     season, seasonEnds: nextSeasonEnd(now), mutators: rollMutators(g.seed, season),
   });
   const [first, ...rest] = podium;
   if (first) g.champion = first.id;
   return `🏁 **Season ${season - 1} is over!** ` +
     (first ? `🏆 <@${first.id}> is the ${contest(season - 1).emoji} ${contest(season - 1).title} champion with ${contestScore(season - 1, first.score)}` + rest.map((r, i) => `, ${['🥈', '🥉'][i]} <@${r.id}>`).join('') + '. ' : '') +
-    (stars ? `The guild banked +${stars} ⭐. ` : '') +
+    (record ? `New guild record: Era ${g.record}! ` : '') + (stars ? `The guild banked +${stars} ⭐. ` : '') +
     `**Season ${g.season}** starts now: everyone is back to zero, ends <t:${g.seasonEnds / 1000}:R>.\n` +
     `The crown goes to the ${contest(season).emoji} **${contest(season).title}**: most ${contest(season).goal}. This week: ${mutatorList(g)}`;
 }

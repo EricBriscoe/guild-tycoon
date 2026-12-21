@@ -49,7 +49,7 @@ const UPDATE_MESSAGE = 7;
 /** What happened since a returning player last played. */
 function welcomeBack(g: Guild, p: Player, away: { coins: number; run: number; seen: number }, now: number) {
   if (!away.seen || now - away.seen < AWAY_MS) return;
-  if (p.run !== away.run) return `🏁 Season ${g.season} started while you were away. Fresh start, now with +${g.stars * STAR_BONUS * 100}% production from ⭐.`;
+  if (p.run !== away.run) return `🏁 Season ${g.season} started while you were away. Fresh start, now with ×${fmt(STAR_BONUS ** g.stars)} production from ⭐.`;
   return `💤 Welcome back! Since <t:${Math.floor(away.seen / 1000)}:R> your workshop earned ${fmt(p.coins - away.coins)} 🪙.`;
 }
 
@@ -217,7 +217,7 @@ export class GuildDO extends DurableObject<Env> {
   private eraNews(before: { era: number; ascensions: number }) {
     const g = this.g;
     return g.ascensions === before.ascensions && g.era > before.era
-      ? [`🎉 The guild has entered the **${eraName(g.era)}** (Era ${g.era})! All production doubled.`]
+      ? [`🎉 The guild has entered the **${eraName(g.era)}** (Era ${g.era})! All production doubled.` + (g.record && g.era > g.record ? ' 🏔️ **New guild record!**' : '')]
       : [];
   }
 
