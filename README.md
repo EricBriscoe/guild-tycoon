@@ -18,17 +18,18 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   which any YOLO can hit; the biggest losers make the hall of shame.
 - Trade **$MEME**, the guild's stock: its price moves every 15 minutes, with the odd pump or rug pull.
 - Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail.
-- While people are playing, a **stimulus check** drops in the channel every few hours. The first
-  member to grab it — other than whoever triggered it — gets ten minutes of the whole guild's income.
+- While people are playing, a **stimulus check** drops in the channel every few hours. For ten
+  minutes every member except whoever triggered it can grab one, worth ten minutes of the whole
+  guild's income.
 - Every few hours a **raid boss** attacks. For 20 minutes every Work swing hits it; if the guild
   beats it in time, each fighter gets twice their damage back as loot.
 - Public events are folded into a single **news** message that is edited in place, so a busy guild
   doesn't flood the channel.
-- From Era 8 the guild can vote to **ascend**: everyone restarts at Era 1, and the guild keeps stars
-  that boost production permanently.
 - Every week is a **season**, ending Monday 00:00 UTC. The member who earned the most that week wins
-  the 🏆 Tycoon Champion role, the guild banks any stars it has reached, and everyone restarts at
-  Era 1.
+  the 🏆 Tycoon Champion role, and everyone restarts at Era 1. From Era 8 the guild banks stars that
+  boost production in every later season.
+- Each season rolls two **mutators** that twist the rules for the week, such as Crime Wave (heists
+  succeed more often and steal twice as much), Boss Rush or Gold Rush.
 
 ## Development
 

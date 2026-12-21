@@ -16,14 +16,15 @@ export interface Guild {
   projects: { level: number; funded: number }[];
   rallyUntil: number;
   rallyReadyAt: number;
-  votes: string[];
   lifetime: number;
   /** Jackpot fed by lost YOLO bets. */
   pot: number;
-  /** Id of the unclaimed stimulus check, or 0. */
+  /** Id (its drop time) of the open stimulus check, or 0. */
   drop: number;
   /** Player whose activity triggered it; they can't claim it. */
   dropBy: string;
+  /** Players who already grabbed the open check. */
+  dropClaims: string[];
   /** When the next stimulus check is due, or 0 if unscheduled. */
   nextDrop: number;
   /** Seeds this guild's $MEME price history. */
@@ -40,6 +41,8 @@ export interface Guild {
   seasonEnds: number;
   /** Last season's winner, who holds the champion role. */
   champion: string;
+  /** This season's rule twists, as indices into MUTATORS. */
+  mutators: number[];
   /** The public news message currently being edited in place, and its lines. */
   feed: { token: string; id: string; at: number; lines: string[] };
 }
@@ -151,8 +154,45 @@ const WEEK_MS = 7 * DAY_MS;
 const SEASON_OFFSET_MS = 4 * DAY_MS;
 const DROP_MIN_MS = 3_600_000;
 const DROP_SPREAD_MS = 2 * 3_600_000;
-export const ASCEND_ERA = 8;
+/** How long everyone has to grab a stimulus check. */
+const DROP_OPEN_MS = 10 * 60_000;
+/** Seasons bank stars once the guild reaches this era. */
+export const STAR_ERA = 8;
 export const STAR_BONUS = 0.25;
+
+/** Weekly rule twists. Each one multiplies some of these base values. */
+const BASE_MODS = { work: 1, build: 1, milestone: 1, project: 1, heist: 1, heistLoot: 1, jackpot: 1, stock: 1, drops: 1, bosses: 1, bossHp: 1, rally: 1, daily: 1 };
+export type Mods = typeof BASE_MODS;
+export const MUTATORS: { emoji: string; name: string; effect: string; mods: Partial<Mods> }[] = [
+  { emoji: '🐂', name: 'Bull Market', effect: '$MEME swings twice as hard', mods: { stock: 2 } },
+  { emoji: '🪧', name: 'General Strike', effect: 'Work pays half, buildings earn ×1.5', mods: { work: 0.5, build: 1.5 } },
+  { emoji: '💪', name: 'Hustle Culture', effect: 'Work pays ×3, buildings earn ×0.75', mods: { work: 3, build: 0.75 } },
+  { emoji: '⛏️', name: 'Gold Rush', effect: 'building bonuses every 15 instead of 25', mods: { milestone: 0.6 } },
+  { emoji: '🚔', name: 'Crime Wave', effect: 'heists succeed 60% of the time and steal twice as much', mods: { heist: 1.5, heistLoot: 2 } },
+  { emoji: '🛡️', name: 'Neighborhood Watch', effect: 'heists succeed only 20% of the time', mods: { heist: 0.5 } },
+  { emoji: '🎰', name: 'Casino Week', effect: 'triple jackpot odds on every YOLO', mods: { jackpot: 3 } },
+  { emoji: '👹', name: 'Boss Rush', effect: 'bosses every 1–2 hours with half the HP', mods: { bosses: 1 / 3, bossHp: 0.5 } },
+  { emoji: '🚁', name: 'Helicopter Money', effect: 'stimulus checks three times as often', mods: { drops: 1 / 3 } },
+  { emoji: '🖨️', name: 'Brrr Week', effect: 'the money printer runs twice as long and recharges twice as fast', mods: { rally: 2 } },
+  { emoji: '🎁', name: 'Holiday Spirit', effect: 'daily bonus ×3', mods: { daily: 3 } },
+  { emoji: '🏗️', name: 'Construction Boom', effect: 'guild projects cost half', mods: { project: 0.5 } },
+];
+
+export function mods(g: Guild): Mods {
+  const m = { ...BASE_MODS };
+  for (const i of g.mutators) for (const [k, v] of Object.entries(MUTATORS[i].mods)) m[k as keyof Mods] *= v;
+  return m;
+}
+
+/** Two mutators per season, dealt from a shuffled pool so none repeats until every one has had a week. */
+export function rollMutators(seed: number, season: number) {
+  const n = MUTATORS.length;
+  const weeks = Math.floor(n / 2);
+  const key = 1e7 + Math.floor((season - 1) / weeks) * n;
+  const order = MUTATORS.map((_, i) => i).sort((a, b) => noise(seed, key + a) - noise(seed, key + b));
+  const k = ((season - 1) % weeks) * 2;
+  return order.slice(k, k + 2);
+}
 
 export const eraName = (era: number) => {
   const e = ERAS[era - 1];
@@ -164,27 +204,29 @@ export const rankName = (lifetime: number) =>
   RANKS[Math.min(RANKS.length - 1, Math.floor(Math.log10(Math.max(1, lifetime)) / 2.5))];
 
 export const eraGoal = (era: number) => 1_000_000 * 100 ** (era - 1);
-export const starsFor = (era: number) => (era < ASCEND_ERA ? 0 : (era - ASCEND_ERA + 2) ** 2);
+export const starsFor = (era: number) => (era < STAR_ERA ? 0 : (era - STAR_ERA + 2) ** 2);
 export const rallyMult = (g: Guild) => 2 + 0.5 * g.projects[2].level;
 export const rallyActive = (g: Guild, now: number) => now < g.rallyUntil;
 export const multiplier = (g: Guild, now: number) =>
   2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * (1 + STAR_BONUS * g.stars) * (rallyActive(g, now) ? rallyMult(g) : 1);
 
 export const toolCost = (level: number) => 200 * 12 ** level;
-export const projectCost = (i: number, level: number) => PROJECTS[i].cost * PROJECTS[i].growth ** level;
-export const genOutput = (k: number, count: number) => GENERATORS[k].rate * 2 ** Math.floor(count / MILESTONE);
+export const projectCost = (g: Guild, i: number, level: number) => PROJECTS[i].cost * PROJECTS[i].growth ** level * mods(g).project;
+/** Buildings per output doubling this season. */
+export const milestone = (g: Guild) => Math.round(MILESTONE * mods(g).milestone);
+export const genOutput = (g: Guild, k: number, count: number) => GENERATORS[k].rate * 2 ** Math.floor(count / milestone(g)) * mods(g).build;
 export const genCost = (k: number, owned: number, n: number) =>
   (GENERATORS[k].cost * GEN_GROWTH ** owned * (GEN_GROWTH ** n - 1)) / (GEN_GROWTH - 1);
 export const maxAffordable = (k: number, owned: number, coins: number) =>
   Math.max(0, Math.floor(Math.log((coins * (GEN_GROWTH - 1)) / (GENERATORS[k].cost * GEN_GROWTH ** owned) + 1) / Math.log(GEN_GROWTH) + 1e-9));
-export const baseRate = (gens: number[]) => gens.reduce((sum, count, k) => sum + count * genOutput(k, count), 0);
+export const baseRate = (g: Guild, gens: number[]) => gens.reduce((sum, count, k) => sum + count * genOutput(g, k, count), 0);
 /**
  * A swing pays a flat amount plus a slice of passive income. Tool and Forge levels grow that slice
  * by a square root, so upgrades always help but clicking can't dwarf what buildings earn.
  */
 export function workPower(g: Guild, p: Player, now: number) {
   const power = (p.tool + 1) * (1 + 0.25 * g.projects[1].level);
-  return (3 * power + 0.5 * Math.sqrt(power) * p.rate) * multiplier(g, now);
+  return (3 * power + 0.5 * Math.sqrt(power) * p.rate) * multiplier(g, now) * mods(g).work;
 }
 
 const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
@@ -192,8 +234,8 @@ const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 export function newGuild(now: number): Guild {
   return {
     era: 1, progress: 0, stars: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
-    projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, votes: [], lifetime: 0, pot: 0,
-    drop: 0, dropBy: '', nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '',
+    projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, lifetime: 0, pot: 0,
+    drop: 0, dropBy: '', dropClaims: [], nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '', mutators: [],
     seed: Math.floor(Math.random() * 2 ** 32), stock: { price: STOCK_BASE, tick: 0, history: [] },
     feed: { token: '', id: '', at: 0, lines: [] },
   };
@@ -290,7 +332,7 @@ export function buyGen(g: Guild, p: Player, k: number, amount: number | 'max'): 
   if (n < 1 || p.coins < cost) return { notice: `❌ You can't afford that ${gen.name} yet.` };
   p.coins -= cost;
   p.gens[k] += n;
-  const rate = baseRate(p.gens);
+  const rate = baseRate(g, p.gens);
   g.rate += rate - p.rate;
   p.rate = rate;
   return { notice: `${gen.emoji} Bought **${n}× ${gen.name}** for ${fmt(cost)} 🪙.` };
@@ -305,7 +347,7 @@ export function autoBuy(g: Guild, p: Player): Result {
     let bestValue = 0;
     for (let k = 0; k < GENERATORS.length; k++) {
       const cost = genCost(k, p.gens[k], 1);
-      const value = genOutput(k, p.gens[k]) / cost;
+      const value = genOutput(g, k, p.gens[k]) / cost;
       if (cost <= p.coins && value > bestValue) [best, bestValue] = [k, value];
     }
     if (best < 0) break;
@@ -318,12 +360,12 @@ export function autoBuy(g: Guild, p: Player): Result {
 export function fund(g: Guild, p: Player, i: number, who: string): Result {
   const project = g.projects[i];
   if (!project) return { notice: '❌ Unknown project.' };
-  const amount = Math.min(p.coins, projectCost(i, project.level) - project.funded);
+  const amount = Math.min(p.coins, projectCost(g, i, project.level) - project.funded);
   if (amount < 1) return { notice: '❌ You have nothing to donate.' };
   p.coins -= amount;
   project.funded += amount;
   const notice = `🤝 Donated ${fmt(amount)} 🪙 to the ${PROJECTS[i].name}.`;
-  if (project.funded < projectCost(i, project.level)) return { notice };
+  if (project.funded < projectCost(g, i, project.level)) return { notice };
   project.level++;
   project.funded = 0;
   return {
@@ -338,7 +380,7 @@ const nextStreak = (p: Player, day: number) => (p.dailyDay === day - 1 ? p.strea
 export function dailyAmount(g: Guild, p: Player, now: number) {
   const day = Math.floor(now / DAY_MS);
   const streak = p.dailyDay === day ? p.streak : nextStreak(p, day);
-  return (300 + 1800 * p.rate) * multiplier(g, now) * Math.min(streak, 7);
+  return (300 + 1800 * p.rate) * multiplier(g, now) * Math.min(streak, 7) * mods(g).daily;
 }
 
 export function daily(g: Guild, p: Player, now: number): Result {
@@ -353,86 +395,70 @@ export function daily(g: Guild, p: Player, now: number): Result {
 
 export function rally(g: Guild, now: number, who: string): Result {
   if (now < g.rallyReadyAt) return { notice: `🖨️ The money printer is cooling down — ready again <t:${Math.ceil(g.rallyReadyAt / 1000)}:R>.` };
-  g.rallyUntil = now + RALLY_MS;
-  g.rallyReadyAt = now + RALLY_COOLDOWN_MS;
+  const { rally } = mods(g);
+  g.rallyUntil = now + RALLY_MS * rally;
+  g.rallyReadyAt = now + RALLY_COOLDOWN_MS / rally;
   return {
     notice: '🖨️ Money printer go brrr.',
     announce: `${EMOJI.jpow} ${who} fired up the money printer! **×${rallyMult(g)} production** for everyone, ending <t:${Math.ceil(g.rallyUntil / 1000)}:R>. Use \`/tycoon\` to cash in.`,
   };
 }
 
-/** Toggle a vote; the guild ascends once `needed` members agree. */
-export function voteAscend(g: Guild, userId: string, needed: number, who: string): Result {
-  const stars = starsFor(g.era);
-  if (!stars) return { notice: `❌ Ascension unlocks at Era ${ASCEND_ERA}.` };
-  if (g.votes.includes(userId)) {
-    g.votes = g.votes.filter((id) => id !== userId);
-    return { notice: '🗳️ Vote withdrawn.' };
-  }
-  g.votes.push(userId);
-  if (g.votes.length < needed) return { notice: `🗳️ Vote cast (${g.votes.length}/${needed}).`, announce: `🗳️ ${who} voted to **ascend** the guild (${g.votes.length}/${needed}) for +${stars} ⭐. Vote in \`/tycoon\` → Guild.` };
-  const era = g.era;
-  ascend(g, stars);
-  return {
-    notice: `🌠 The guild ascended! +${stars} ⭐`,
-    announce: `🌠 **The guild has ascended** from the ${eraName(era)}! +${stars} ⭐ (now ${g.stars} — +${Math.round(g.stars * STAR_BONUS * 100)}% production forever). Everyone starts fresh in the ${eraName(1)}.`,
-  };
-}
-
-/** Reset the guild to Era 1, banking stars. Boss fights and loot don't carry into the new run. */
-function ascend(g: Guild, stars: number) {
-  Object.assign(g, {
-    stars: g.stars + stars, ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0,
-    projects: freshProjects(), votes: [], boss: null, loot: {},
-  });
-}
-
 export const nextSeasonEnd = (t: number) => (Math.floor((t - SEASON_OFFSET_MS) / WEEK_MS) + 1) * WEEK_MS + SEASON_OFFSET_MS;
 
-/** Close the season: crown the top earner, bank any stars it earned and start everyone fresh. */
+/**
+ * Close the season: crown the top earner, bank stars for the era reached and reset the guild to Era 1.
+ * Bumping `ascensions` resets each player lazily on their next settle; boss fights and loot don't carry over.
+ */
 export function endSeason(g: Guild, now: number, podium: { id: string; earned: number }[]): string {
   const stars = starsFor(g.era);
-  const season = g.season;
-  ascend(g, stars);
-  g.season++;
-  g.seasonEnds = nextSeasonEnd(now);
+  const season = g.season + 1;
+  Object.assign(g, {
+    stars: g.stars + stars, ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), boss: null, loot: {},
+    season, seasonEnds: nextSeasonEnd(now), mutators: rollMutators(g.seed, season),
+  });
   const [first, ...rest] = podium;
   if (first) g.champion = first.id;
-  return `🏁 **Season ${season} is over!** ` +
+  return `🏁 **Season ${season - 1} is over!** ` +
     (first ? `🏆 <@${first.id}> is the champion with ${fmt(first.earned)} 🪙 earned` + rest.map((r, i) => `, ${['🥈', '🥉'][i]} <@${r.id}>`).join('') + '. ' : '') +
     (stars ? `The guild banked +${stars} ⭐. ` : '') +
-    `**Season ${g.season}** starts now: everyone is back to zero, ends <t:${g.seasonEnds / 1000}:R>.`;
+    `**Season ${g.season}** starts now: everyone is back to zero, ends <t:${g.seasonEnds / 1000}:R>.\n` +
+    `This week: ${mutatorList(g)}`;
 }
+
+export const mutatorList = (g: Guild) => g.mutators.map((i) => `${MUTATORS[i].emoji} **${MUTATORS[i].name}** (${MUTATORS[i].effect})`).join(' · ');
 
 /**
  * Stimulus checks appear every few hours while someone is playing. Returns the public
  * message when `userId`'s activity triggers one.
  */
 export function rollDrop(g: Guild, userId: string, now: number, roll: number): string | undefined {
+  if (g.drop && now >= g.drop + DROP_OPEN_MS) g.drop = 0;
   const due = g.nextDrop > 0 && now >= g.nextDrop;
-  if (g.nextDrop === 0 || due) g.nextDrop = now + DROP_MIN_MS + roll * DROP_SPREAD_MS;
+  if (g.nextDrop === 0 || due) g.nextDrop = now + (DROP_MIN_MS + roll * DROP_SPREAD_MS) * mods(g).drops;
   if (!due) return;
-  g.drop = now;
-  g.dropBy = userId;
-  return `${EMOJI.jpow} **Stimulus check!** <@${userId}>'s hustle caught the Fed's eye. First to grab it keeps it — anyone but them.`;
+  Object.assign(g, { drop: now, dropBy: userId, dropClaims: [] });
+  return `${EMOJI.jpow} **Stimulus check!** <@${userId}>'s hustle caught the Fed's eye. Everyone else can grab one until <t:${Math.ceil((now + DROP_OPEN_MS) / 1000)}:t>.`;
 }
 
-/** The first other player to grab a stimulus check gets ten minutes of the whole guild's production. */
+/** Everyone but whoever triggered a stimulus check can grab it once while it's open, for ten minutes of the whole guild's production. */
 export function claimDrop(g: Guild, p: Player, id: number, userId: string, now: number): Result & { claimed: boolean } {
-  if (!id || g.drop !== id) return { claimed: false, notice: '💸 Too slow — that check was already cashed.' };
+  if (!id || g.drop !== id || now >= id + DROP_OPEN_MS) return { claimed: false, notice: '💸 Too slow — that check expired.' };
   if (g.dropBy === userId) return { claimed: false, notice: "💸 Not yours — your hustle attracted it, but it's for the rest of the guild." };
-  g.drop = 0;
+  if (g.dropClaims.includes(userId)) return { claimed: false, notice: '💸 You already cashed this one.' };
+  g.dropClaims.push(userId);
   const amount = Math.max(500, g.rate * 600) * multiplier(g, now);
   earn(g, p, amount);
-  return { claimed: true, notice: `${EMOJI.jpow} <@${userId}> cashed the stimulus check: **+${fmt(amount)} 🪙**` };
+  return { claimed: true, notice: `${EMOJI.jpow} <@${userId}> cashed a stimulus check: **+${fmt(amount)} 🪙**` };
 }
 
 /** Spawn a raid boss every few hours of activity. */
 export function rollBoss(g: Guild, now: number, roll: number): string | undefined {
+  const m = mods(g);
   const due = g.nextBoss > 0 && now >= g.nextBoss && !g.boss;
-  if (g.nextBoss === 0 || due) g.nextBoss = now + BOSS_MIN_MS + roll * BOSS_SPREAD_MS;
+  if (g.nextBoss === 0 || due) g.nextBoss = now + (BOSS_MIN_MS + roll * BOSS_SPREAD_MS) * m.bosses;
   if (!due) return;
-  const hp = Math.max(1000, g.rate * BOSS_HP_SECONDS) * multiplier(g, now);
+  const hp = Math.max(1000, g.rate * BOSS_HP_SECONDS) * multiplier(g, now) * m.bossHp;
   const name = BOSSES[Math.floor(roll * 1e6) % BOSSES.length];
   g.boss = { name, hp, maxHp: hp, until: now + BOSS_MS, dmg: {} };
   return `👹 **${name}** is attacking the guild! **${fmt(hp)} HP**, escapes <t:${Math.ceil(g.boss.until / 1000)}:R>. Every **Work** swing in \`/tycoon\` hits it. Beat it together and everyone who fought gets ${BOSS_LOOT}× their damage back as loot.`;
@@ -488,7 +514,7 @@ export function tickStock(g: Guild, now: number): string | undefined {
   let news: string | undefined;
   for (let n = Math.max(stock.tick + 1, target - 500); n <= target; n++) {
     const u = noise(g.seed, 2 * n);
-    let move = 0.03 * Math.log(STOCK_BASE / stock.price) + 0.2 * (u + noise(g.seed, 2 * n + 1) - 1);
+    let move = 0.03 * Math.log(STOCK_BASE / stock.price) + 0.2 * (u + noise(g.seed, 2 * n + 1) - 1) * mods(g).stock;
     if (u < 0.01) move += 0.5;
     else if (u > 0.99) move -= 0.7;
     const price = Math.min(5000, Math.max(5, stock.price * Math.exp(move)));
@@ -529,6 +555,7 @@ export function trade(g: Guild, p: Player, side: string, percent: number): Resul
 /** Double-or-nothing on a share of your coins; half of every loss feeds the guild jackpot. */
 export function yolo(g: Guild, p: Player, size: string, now: number, roll: number, jackpotRoll: number, who: string): Result {
   const { fraction, jackpot } = YOLO_BETS[size] ?? YOLO_BETS['10'];
+  const odds = jackpot * mods(g).jackpot;
   if (now - p.lastYolo < YOLO_COOLDOWN_MS) return { notice: `🎲 The dealer is shuffling — try again <t:${Math.ceil((p.lastYolo + YOLO_COOLDOWN_MS) / 1000)}:R>.` };
   const bet = p.coins * fraction;
   if (bet < 1) return { notice: "🎲 You're too broke to gamble." };
@@ -541,7 +568,7 @@ export function yolo(g: Guild, p: Player, size: string, now: number, roll: numbe
     p.yoloLost += bet;
     g.pot += bet / 2;
   }
-  const prize = jackpotRoll < jackpot ? Math.min(g.pot, bet * 50) : 0;
+  const prize = jackpotRoll < odds ? Math.min(g.pot, bet * 50) : 0;
   p.coins += prize;
   g.pot -= prize;
 
@@ -562,15 +589,18 @@ export function yolo(g: Guild, p: Player, size: string, now: number, roll: numbe
   return { notice, announce };
 }
 
+export const heistChance = (g: Guild) => HEIST_CHANCE * mods(g).heist;
+
 /** Rob another player: a win takes a tenth of their coins, getting caught pays them bail. */
 export function heist(g: Guild, p: Player, target: Player | undefined, now: number, roll: number, who: string, victim: string): Result {
   if (now < p.heistReadyAt) return { notice: `🥷 You're laying low — next heist <t:${Math.ceil(p.heistReadyAt / 1000)}:R>.` };
   if (!target || target.run !== g.ascensions || target.coins < 100) return { notice: `🥷 ${victim} has nothing worth stealing.` };
   if (now < target.shieldUntil) return { notice: `🚨 ${victim} is on high alert until <t:${Math.ceil(target.shieldUntil / 1000)}:t>.` };
   p.heistReadyAt = now + HEIST_COOLDOWN_MS;
-  if (roll < HEIST_CHANCE) {
+  const m = mods(g);
+  if (roll < heistChance(g)) {
     // Capped by the robber's own means so newcomers can't empty a whale.
-    const loot = Math.min(target.coins / 10, Math.max(100, p.coins, p.rate * multiplier(g, now) * 3600));
+    const loot = Math.min(target.coins / 10, Math.max(100, p.coins, p.rate * multiplier(g, now) * 3600)) * m.heistLoot;
     target.coins -= loot;
     target.shieldUntil = now + HEIST_SHIELD_MS;
     p.coins += loot;

@@ -1,7 +1,7 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  ASCEND_ERA, STAR_BONUS, dailyAmount, GENERATORS, MILESTONE, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
-  multiplier, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
+  MUTATORS, STAR_BONUS, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { Guild, Player } from './game.ts';
 
@@ -19,7 +19,6 @@ export interface Panel {
   /** Biggest all-time YOLO losers. */
   shame: TopRow[];
   members: number;
-  votesNeeded: number;
 }
 
 const EPHEMERAL = 64;
@@ -52,7 +51,7 @@ function header({ g, now }: Panel) {
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
     `-# ⭐ ${g.stars} stars · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}\n` +
-    `-# 🏁 Season ${g.season} ends <t:${g.seasonEnds / 1000}:R> · top earner wins the champion role`,
+    `-# 🏁 Season ${g.season} ends <t:${g.seasonEnds / 1000}:R> · ${g.mutators.map((i) => MUTATORS[i].emoji + ' ' + MUTATORS[i].name).join(' · ')}`,
   );
 }
 
@@ -72,8 +71,7 @@ function home({ g, p, userId, now }: Panel) {
     text(
       `**Your workshop** — ${rankName(p.lifetime)}\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
-      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${g.stock.price.toFixed(2)}` +
-      (starsFor(g.era) ? `\n🌠 **Ascension is unlocked** (+${starsFor(g.era) * STAR_BONUS * 100}% production forever) — vote under **Guild**.` : ''),
+      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${g.stock.price.toFixed(2)}`,
     ),
     section(
       `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — stronger swings`,
@@ -96,15 +94,16 @@ function home({ g, p, userId, now }: Panel) {
 function build({ g, p, now }: Panel) {
   const amount = p.buyAmount;
   const mult = multiplier(g, now);
+  const every = milestone(g);
   return [
-    text(`**Build** · 🪙 **${fmt(p.coins)}** · +${fmt(p.rate * mult)}/s\n-# Every ${MILESTONE} of a building doubles its output.`),
+    text(`**Build** · 🪙 **${fmt(p.coins)}** · +${fmt(p.rate * mult)}/s\n-# Every ${every} of a building doubles its output.`),
     // Show the eight highest buildings in reach; Buy best still covers the ones scrolled off.
     ...GENERATORS.map((gen, k) => ({ gen, k })).filter(({ k }) => k <= p.gens.findLastIndex((n) => n > 0) + 2).slice(-8).map(({ gen, k }) => {
       const owned = p.gens[k];
       const n = amount === 'max' ? Math.max(1, maxAffordable(k, owned, p.coins)) : amount;
       const cost = genCost(k, owned, n);
       return section(
-        `${gen.emoji} **${gen.name}** ×${owned}\n-# +${fmt(genOutput(k, owned) * mult)}/s each · next bonus at ${(Math.floor(owned / MILESTONE) + 1) * MILESTONE}`,
+        `${gen.emoji} **${gen.name}** ×${owned}\n-# +${fmt(genOutput(g, k, owned) * mult)}/s each · next bonus at ${(Math.floor(owned / every) + 1) * every}`,
         button(`act:buy:${k}:${amount}`, `Buy ${n} · ${fmt(cost)}`, Style.Secondary, p.coins < cost),
       );
     }),
@@ -115,14 +114,13 @@ function build({ g, p, now }: Panel) {
   ];
 }
 
-function guild({ g, p, userId, members, votesNeeded }: Panel) {
+function guild({ g, p, members }: Panel) {
   const stars = starsFor(g.era);
-  const voted = g.votes.includes(userId);
   return [
-    text(`**Guild projects** · your 🪙 **${fmt(p.coins)}**\n-# Shared by everyone. Donations fill the bar; projects reset on ascension.`),
+    text(`**Guild projects** · your 🪙 **${fmt(p.coins)}**\n-# Shared by everyone. Donations fill the bar; projects reset each season.`),
     ...PROJECTS.map((project, i) => {
       const { level, funded } = g.projects[i];
-      const cost = projectCost(i, level);
+      const cost = projectCost(g, i, level);
       const give = Math.min(p.coins, cost - funded);
       return section(
         `${project.emoji} **${project.name}** Lv ${level} — ${project.effect}\n${bar(funded / cost, 12)} ${fmt(funded)} / ${fmt(cost)}`,
@@ -130,12 +128,13 @@ function guild({ g, p, userId, members, votesNeeded }: Panel) {
       );
     }),
     separator,
-    section(
-      `🌠 **Ascension** — reset the guild to Era 1, keep ⭐ forever (+${STAR_BONUS * 100}% production each)\n` +
-      (stars ? `Ascending now grants **+${stars} ⭐** (+${stars * STAR_BONUS * 100}% production forever) · votes ${g.votes.length}/${votesNeeded}` : `-# Unlocks at Era ${ASCEND_ERA}.`),
-      button('act:ascend', voted ? 'Withdraw vote' : 'Vote to ascend', Style.Danger, !stars),
+    text(
+      `🏁 **Season ${g.season}** ends <t:${g.seasonEnds / 1000}:R>. The top earner wins the 🏆 Tycoon Champion role, then everyone restarts at Era 1. ` +
+      `The guild keeps ⭐ for the era it reached (+${STAR_BONUS * 100}% production each): ` +
+      (stars ? `**+${stars} ⭐** if the season ended now.` : `stars start at Era ${STAR_ERA}.`) +
+      `\n**This week:** ${mutatorList(g)}`,
     ),
-    text(`-# 👥 ${members} member${members === 1 ? "" : "s"} · 🌠 ${g.ascensions} ascensions · 🪙 ${fmt(g.lifetime)} earned all-time`),
+    text(`-# 👥 ${members} member${members === 1 ? "" : "s"} · 🏁 ${g.season - 1} season${g.season === 2 ? '' : 's'} played · 🪙 ${fmt(g.lifetime)} earned all-time`),
   ];
 }
 
@@ -165,11 +164,11 @@ function stonks({ g, p }: Panel) {
   ];
 }
 
-function heist({ p, now }: Panel) {
+function heist({ g, p, now }: Panel) {
   return [
     text(
       `**🥷 Heist** · your 🪙 **${fmt(p.coins)}**\n` +
-      `Pick a mark. 40% of the time you take a tenth of their coins; otherwise you pay them bail (a tenth of yours, or ten minutes of income).\n` +
+      `Pick a mark. ${Math.round(heistChance(g) * 100)}% of the time you take up to ${10 * mods(g).heistLoot}% of their coins; otherwise you pay them bail (a tenth of yours, or ten minutes of income).\n` +
       `-# ${now < p.heistReadyAt ? `You're laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>.` : 'Everyone hears how it went.'}`,
     ),
     row({ type: 5, custom_id: 'heist', placeholder: 'Pick your mark', disabled: now < p.heistReadyAt }),

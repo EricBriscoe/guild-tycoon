@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, endSeason, hitBoss, nextSeasonEnd, rollBoss, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, voteAscend, work, yolo,
+  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -36,7 +36,6 @@ export interface GameResponse {
   crown?: Crown;
 }
 
-const ACTIVE_MS = 48 * 3_600_000;
 /** A new guild's first season runs at least this long. */
 const FIRST_SEASON_MS = 2 * 86_400_000;
 const AWAY_MS = 3_600_000;
@@ -50,7 +49,7 @@ const UPDATE_MESSAGE = 7;
 /** What happened since a returning player last played. */
 function welcomeBack(g: Guild, p: Player, away: { coins: number; run: number; seen: number }, now: number) {
   if (!away.seen || now - away.seen < AWAY_MS) return;
-  if (p.run !== away.run) return `🌠 The guild ascended while you were away. Fresh start, now with +${g.stars * STAR_BONUS * 100}% production forever.`;
+  if (p.run !== away.run) return `🏁 Season ${g.season} started while you were away. Fresh start, now with +${g.stars * STAR_BONUS * 100}% production from ⭐.`;
   return `💤 Welcome back! Since <t:${Math.floor(away.seen / 1000)}:R> your workshop earned ${fmt(p.coins - away.coins)} 🪙.`;
 }
 
@@ -140,7 +139,7 @@ export class GuildDO extends DurableObject<Env> {
         result = buyGen(g, p, Number(args[0]), parseAmount(args[1]));
       } else {
         view = 'guild';
-        result = name === 'fund' ? fund(g, p, Number(args[0]), who) : voteAscend(g, userId, this.votesNeeded(now), who);
+        result = fund(g, p, Number(args[0]), who);
       }
     }
 
@@ -159,7 +158,6 @@ export class GuildDO extends DurableObject<Env> {
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
-      votesNeeded: view === 'guild' ? this.votesNeeded(now) : 0,
     });
     return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, publish, crown };
   }
@@ -168,6 +166,7 @@ export class GuildDO extends DurableObject<Env> {
   private endSeason(now: number) {
     const g = this.g;
     if (!g.seasonEnds) g.seasonEnds = nextSeasonEnd(now + FIRST_SEASON_MS);
+    if (!g.mutators.length) g.mutators = rollMutators(g.seed, g.season);
     if (now < g.seasonEnds) return;
     const podium = this.top().slice(0, 3);
     const champion = podium[0] && this.load(podium[0].id);
@@ -247,12 +246,6 @@ export class GuildDO extends DurableObject<Env> {
 
   private count(query: string, ...bindings: number[]) {
     return this.sql.exec<{ n: number }>(query, ...bindings).one().n;
-  }
-
-  /** Half of the recently active members, at most three. */
-  private votesNeeded(now: number) {
-    const active = this.count('SELECT COUNT(*) AS n FROM players WHERE seen > ?', now - ACTIVE_MS);
-    return Math.max(1, Math.min(3, Math.ceil(active / 2)));
   }
 
   /** This season's top earners, counting passive income they haven't collected yet. */

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, voteAscend, work, yolo, heist,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -74,7 +74,7 @@ test('rally boosts only while active', () => {
 });
 
 test('funding a project levels it up and raises the multiplier', () => {
-  const { g, p } = setup(projectCost(0, 0) + 5);
+  const { g, p } = setup(projectCost(newGuild(0), 0, 0) + 5);
   const result = fund(g, p, 0, 'x');
   assert.ok(result.announce);
   assert.equal(g.projects[0].level, 1);
@@ -91,23 +91,6 @@ test('daily bonus is once per day and builds a streak', () => {
   daily(g, p, 86_400_000);
   assert.equal(p.streak, 2);
   assert.equal(p.coins, 900);
-});
-
-test('ascension needs enough votes, grants stars and resets players lazily', () => {
-  const { g, p } = setup(1000);
-  buyGen(g, p, 0, 1);
-  assert.match(voteAscend(g, 'a', 2, 'a').notice, /unlocks/);
-  g.era = 9;
-  voteAscend(g, 'a', 2, 'a');
-  assert.equal(g.ascensions, 0);
-  voteAscend(g, 'b', 2, 'b');
-  assert.equal(g.ascensions, 1);
-  assert.equal(g.stars, starsFor(9));
-  assert.deepEqual([g.era, g.rate, g.votes.length], [1, 0, 0]);
-  tick(g, 10_000);
-  settle(g, p);
-  assert.deepEqual([p.coins, p.rate, p.gens[0]], [0, 0, 0]);
-  near(multiplier(g, 10_000), 1 + 0.25 * g.stars);
 });
 
 test('a long-idle guild catches up through many eras without hanging', () => {
@@ -149,7 +132,7 @@ test('heists move a tenth of the loot or pay bail, with cooldown and shield', ()
   assert.match(heist(g, other, undefined, 0, 0, 'c', 'd').notice, /nothing worth stealing/);
 });
 
-test('stimulus checks drop on a timer and only another player can cash them, once', () => {
+test('stimulus checks drop on a timer and everyone else can cash one while it is open', () => {
   const { g, p } = setup();
   assert.equal(rollDrop(g, 'a', 1000, 0), undefined); // first activity only schedules
   assert.equal(rollDrop(g, 'a', 2000, 0), undefined);
@@ -157,8 +140,24 @@ test('stimulus checks drop on a timer and only another player can cash them, onc
   const id = g.drop;
   assert.equal(claimDrop(g, p, id, 'a', id).claimed, false);
   assert.equal(claimDrop(g, p, id, 'b', id).claimed, true);
-  assert.deepEqual([p.coins, g.progress, g.drop], [500, 500, 0]);
-  assert.equal(claimDrop(g, p, id, 'c', id).claimed, false);
+  assert.equal(claimDrop(g, p, id, 'b', id).claimed, false);
+  assert.equal(claimDrop(g, p, id, 'c', id + 60_000).claimed, true);
+  assert.deepEqual([p.coins, g.progress], [1000, 1000]);
+  assert.equal(claimDrop(g, p, id, 'd', id + 10 * 60_000).claimed, false);
+  rollDrop(g, 'a', id + 10 * 60_000, 0);
+  assert.equal(g.drop, 0);
+});
+
+test('seasons deal every mutator once before any repeats, and mutators change the rules', () => {
+  for (const start of [1, 7, 13]) {
+    const dealt = [0, 1, 2, 3, 4, 5].flatMap((w) => rollMutators(1234, start + w));
+    assert.deepEqual([...dealt].sort((a, b) => a - b), MUTATORS.map((_, i) => i));
+  }
+  const { g } = setup();
+  const base = genOutput(g, 1, 15);
+  g.mutators = [MUTATORS.findIndex((m) => m.name === 'Gold Rush'), MUTATORS.findIndex((m) => m.name === 'General Strike')];
+  assert.equal(genOutput(g, 1, 15), base * 2 * 1.5);
+  assert.equal(mods(g).work, 0.5);
 });
 
 test('$MEME stays in bounds, and trades convert at the current price', () => {
