@@ -50,7 +50,7 @@ function header({ g, now }: Panel) {
   return text(
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
-    `-# ⭐ ${g.stars} stars · 🏔️ record Era ${g.record} · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}\n` +
+    `-# ⭐ ${g.stars} stars${g.record ? ` · 🏔️ record Era ${g.record}` : ''} · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}\n` +
     `-# 🏁 Season ${g.season}: ${contest(g.season).emoji} ${contest(g.season).title} week, ends <t:${g.seasonEnds / 1000}:R> · ${g.mutators.map((i) => MUTATORS[i].emoji + ' ' + MUTATORS[i].name).join(' · ')}`,
   );
 }
@@ -149,7 +149,7 @@ function guild({ g, p, members }: Panel) {
     separator,
     text(
       `🏁 **Season ${g.season}** ends <t:${g.seasonEnds / 1000}:R>. This week's crown, and the 🏆 Tycoon Champion role, goes to the ${crown(g)}. Then everyone restarts at Era 1. ` +
-      `🏔️ The guild record is Era ${g.record}. Reaching Era ${starFloor(g)} banks ⭐ (×${STAR_BONUS} production each, forever), more for each era past it: ` +
+      (g.record ? `🏔️ The guild record is Era ${g.record}. ` : '') + `Reaching Era ${starFloor(g)} banks ⭐ (×${STAR_BONUS} production each, forever), more for each era past it: ` +
       (stars ? `**+${stars} ⭐** if the season ended now.` : `none yet.`) +
       `\n**This week:** ${mutatorList(g)}`,
     ),
