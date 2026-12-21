@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work, yolo,
+  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -86,6 +86,7 @@ export class GuildDO extends DurableObject<Env> {
     const p = this.load(userId) ?? newPlayer(g);
     const away = { coins: p.coins, run: p.run, seen: p.seen };
     settle(g, p);
+    const stats = { ...p.stats };
     const loot = collectLoot(g, p, userId);
     p.seen = now;
     const who = `<@${userId}>`;
@@ -100,6 +101,7 @@ export class GuildDO extends DurableObject<Env> {
       p.buyAmount = parseAmount(name);
     } else if (kind === 'drop') {
       const claim = claimDrop(g, p, Number(name), userId, now);
+      newBadges(g, p, stats, who); // the panel isn't open here, so only the rate changes
       let response: object = { type: CHANNEL_MESSAGE, data: { content: claim.notice, flags: EPHEMERAL } };
       if (claim.claimed) {
         // The button may sit on the live news message or on an older one that has since rotated out.
@@ -126,7 +128,7 @@ export class GuildDO extends DurableObject<Env> {
       }
       else if (name === 'tool') result = buyTool(p);
       else if (name === 'daily') result = daily(g, p, now);
-      else if (name === 'rally') result = rally(g, now, who);
+      else if (name === 'rally') result = rally(g, p, now, who);
       else if (name === 'yolo') result = yolo(g, p, args[0], now, Math.random(), Math.random(), who);
       else if (name === 'stonk') {
         view = 'stonks';
@@ -143,10 +145,10 @@ export class GuildDO extends DurableObject<Env> {
       }
     }
 
-    settle(g, p); // resets the player straight away if their vote just ascended the guild
+    const badge = newBadges(g, p, stats, who);
     const drop = rollDrop(g, userId, now, Math.random());
     const boss = rollBoss(g, now, Math.random());
-    const news = [seasonNews, result?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
+    const news = [seasonNews, result?.announce, badge?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
     const publish = this.publish(news, drop !== undefined || boss !== undefined || seasonNews !== undefined, token, now);
     this.persist(userId, p);
 
@@ -154,7 +156,7 @@ export class GuildDO extends DurableObject<Env> {
       return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish, crown };
     }
     const data = renderPanel({
-      view, g, p, userId, now, notice: [loot, result?.notice ?? welcomeBack(g, p, away, now)].filter(Boolean).join('\n> ') || undefined,
+      view, g, p, userId, now, notice: [loot, result?.notice ?? welcomeBack(g, p, away, now), badge?.notice].filter(Boolean).join('\n> ') || undefined,
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,

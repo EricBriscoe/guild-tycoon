@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -53,24 +53,24 @@ test('passive income is settled lazily and feeds the era', () => {
 
 test('era advances mid-interval and doubles production from that moment', () => {
   const { g, p } = setup(1e9);
-  buyGen(g, p, 1, 10); // 10/s
+  buyGen(g, p, 1, 8); // 8/s, short of the first Landlord badge
   const coins = p.coins;
-  tick(g, 200_000_000); // era 1 needs 1M → 100,000s; the remaining 100,000s run at ×2
+  tick(g, 200_000_000); // era 1 needs 1M → 125,000s; the remaining 75,000s run at ×2
   settle(g, p);
   assert.equal(g.era, 2);
-  near(p.coins - coins, 1_000_000 + 2_000_000);
-  near(g.progress, 2_000_000);
+  near(p.coins - coins, 1_000_000 + 1_200_000);
+  near(g.progress, 1_200_000);
 });
 
 test('rally boosts only while active', () => {
   const { g, p } = setup(100);
   buyGen(g, p, 1, 1);
-  rally(g, 0, 'x');
+  rally(g, p, 0, 'x');
   assert.equal(multiplier(g, 0), 2);
   tick(g, 30 * 60_000); // 15 min at ×2, 15 min at ×1
   settle(g, p);
   near(p.coins, 900 * 2 + 900);
-  assert.match(rally(g, 30 * 60_000, 'x').notice, /cooling down/);
+  assert.match(rally(g, p, 30 * 60_000, 'x').notice, /cooling down/);
 });
 
 test('funding a project levels it up and raises the multiplier', () => {
@@ -219,4 +219,18 @@ test('seasons end on Mondays, crown the top earner and start everyone fresh', ()
   assert.deepEqual([g.season, g.champion, g.era, g.stars, g.seasonEnds], [2, 'a', 1, starsFor(9), Date.UTC(2026, 11, 14)]);
   settle(g, p);
   assert.deepEqual([p.season, p.earned, p.coins, p.rate], [2, 0, 0, 0]);
+});
+
+test('badges have endless tiers that each boost production', () => {
+  const { g, p } = setup(1e6);
+  buyGen(g, p, 1, 9);
+  const rate = p.rate;
+  const before = { ...p.stats };
+  buyGen(g, p, 0, 1);
+  const badge = newBadges(g, p, before, 'x');
+  assert.match(badge!.notice, /Landlord I\*\*/);
+  near(p.rate, (rate + 0.1) * 1.02);
+  near(g.rate, p.rate);
+  assert.deepEqual([badgeTier('work', 99), badgeTier('work', 100), badgeTier('work', 999), badgeTier('work', 1e6)], [0, 1, 1, 5]);
+  assert.equal(roman(14), 'XIV');
 });

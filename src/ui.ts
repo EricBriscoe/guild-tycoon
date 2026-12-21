@@ -1,9 +1,9 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  MUTATORS, STAR_BONUS, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  BADGES, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
-import type { Guild, Player } from './game.ts';
+import type { BadgeKey, Guild, Player } from './game.ts';
 
 export type View = 'home' | 'build' | 'guild' | 'top' | 'heist' | 'stonks';
 export type Amount = Player['buyAmount'];
@@ -55,6 +55,21 @@ function header({ g, now }: Panel) {
   );
 }
 
+const BADGE_KEYS = Object.keys(BADGES) as BadgeKey[];
+
+/** The badge tier this player is closest to earning. */
+const badge = ({ key, tier, need, have }: ReturnType<typeof nextBadge>) =>
+  `${badgeName(key, tier)} at ${fmt(need)} ${BADGES[key].counts} (${fmt(have)}/${fmt(need)})`;
+
+function nextBadge(p: Player) {
+  const goals = BADGE_KEYS.map((key) => {
+    const tier = badgeTier(key, p.stats[key]) + 1;
+    const need = BADGES[key].base * 10 ** (tier - 1);
+    return { key, tier, need, have: p.stats[key] ?? 0 };
+  });
+  return goals.reduce((best, goal) => (goal.have / goal.need > best.have / best.need ? goal : best));
+}
+
 function home({ g, p, userId, now }: Panel) {
   const day = Math.floor(now / 86_400_000);
   const cost = toolCost(p.tool);
@@ -71,7 +86,8 @@ function home({ g, p, userId, now }: Panel) {
     text(
       `**Your workshop** — ${rankName(p.lifetime)}\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
-      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${g.stock.price.toFixed(2)}`,
+      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${g.stock.price.toFixed(2)}\n` +
+      `-# 🏅 ${badgeTiers(p)} badges (+${Math.round(badgeTiers(p) * BADGE_BONUS * 100)}% production) · next: ${badge(nextBadge(p))}`,
     ),
     section(
       `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — stronger swings`,
@@ -185,8 +201,14 @@ export function leaderboard(top: TopRow[], mult: number) {
 
 const VIEWS: Record<View, (panel: Panel) => object[]> = {
   home, build, guild, heist, stonks,
-  top: ({ top, shame, g, now }) => [
+  top: ({ top, shame, g, p, now }) => [
     text(`**Season ${g.season} leaderboard** — ends <t:${g.seasonEnds / 1000}:R>\n${leaderboard(top, multiplier(g, now))}`),
+    separator,
+    text(
+      `**🏅 Your badges** — each tier is +${BADGE_BONUS * 100}% production forever, and every badge has endless tiers\n` +
+      (BADGE_KEYS.filter((key) => badgeTier(key, p.stats[key])).map((key) => badgeName(key, badgeTier(key, p.stats[key]))).join(' · ') || '*None yet.*') +
+      `\n-# Next: ${badge(nextBadge(p))}`,
+    ),
     ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost to YOLO\n${shame.map((r) => `<@${r.id}> — ${fmt(r.earned)} 🪙`).join('\n')}`)] : []),
   ],
 };

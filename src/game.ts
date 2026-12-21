@@ -77,6 +77,8 @@ export interface Player {
   invested: number;
   /** Quantity selected on the Build tab. */
   buyAmount: 1 | 10 | 'max';
+  /** Lifetime action counts behind badges; never reset. */
+  stats: Partial<Record<BadgeKey, number>>;
 }
 
 export interface Result {
@@ -159,6 +161,52 @@ const DROP_OPEN_MS = 10 * 60_000;
 /** Seasons bank stars once the guild reaches this era. */
 export const STAR_ERA = 8;
 export const STAR_BONUS = 0.25;
+
+/** Each badge has endless tiers: tier N needs `base` × 10^(N-1) of its action. */
+export const BADGES = {
+  work: { emoji: '⚒️', name: 'Grinder', counts: 'Work swings', base: 100 },
+  buildings: { emoji: '🏗️', name: 'Landlord', counts: 'buildings bought', base: 10 },
+  dailies: { emoji: '🎁', name: 'Regular', counts: 'daily bonuses', base: 1 },
+  donations: { emoji: '🤝', name: 'Philanthropist', counts: 'project donations', base: 1 },
+  printers: { emoji: '🖨️', name: 'Fed Chair', counts: 'money printer runs', base: 1 },
+  checks: { emoji: '💸', name: 'Stimmy Collector', counts: 'stimulus checks cashed', base: 1 },
+  bosses: { emoji: '⚔️', name: 'Raider', counts: 'bosses beaten', base: 1 },
+  heists: { emoji: '🥷', name: 'Cat Burglar', counts: 'successful heists', base: 1 },
+  busts: { emoji: '🚨', name: 'Most Wanted', counts: 'heists gone wrong', base: 1 },
+  yolos: { emoji: '🎲', name: 'Degen', counts: 'YOLO wins', base: 1 },
+  rekt: { emoji: '💀', name: 'Rekt', counts: 'YOLO losses', base: 1 },
+  jackpots: { emoji: '🎰', name: 'Jackpot Hunter', counts: 'jackpots hit', base: 1 },
+  trades: { emoji: '📈', name: 'Day Trader', counts: 'profitable $MEME sales', base: 1 },
+};
+export type BadgeKey = keyof typeof BADGES;
+/** Production bonus per badge tier, forever. */
+export const BADGE_BONUS = 0.02;
+
+export const badgeTier = (key: BadgeKey, count = 0) =>
+  count < BADGES[key].base ? 0 : Math.floor(Math.log10(count / BADGES[key].base) + 1e-9) + 1;
+export const badgeTiers = (p: Player) =>
+  (Object.keys(BADGES) as BadgeKey[]).reduce((sum, key) => sum + badgeTier(key, p.stats[key]), 0);
+const count = (p: Player, key: BadgeKey, n = 1) => { p.stats[key] = (p.stats[key] ?? 0) + n; };
+
+const ROMAN: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+export const roman = (n: number) => ROMAN.reduce((out, [value, numeral]) => {
+  for (; n >= value; n -= value) out += numeral;
+  return out;
+}, '');
+export const badgeName = (key: BadgeKey, tier: number) => `${BADGES[key].emoji} ${BADGES[key].name} ${roman(tier)}`;
+
+/** Badge tiers earned since `before`. Refreshes the player's rate, since every tier boosts it. */
+export function newBadges(g: Guild, p: Player, before: Player['stats'], who: string): Result | undefined {
+  const earned = (Object.keys(BADGES) as BadgeKey[]).filter((key) => badgeTier(key, p.stats[key]) > badgeTier(key, before[key]));
+  if (!earned.length) return;
+  setRate(g, p);
+  const names = earned.map((key) => badgeName(key, badgeTier(key, p.stats[key])));
+  const big = earned.filter((key) => badgeTier(key, p.stats[key]) >= 3).map((key) => badgeName(key, badgeTier(key, p.stats[key])));
+  return {
+    notice: `🏅 New badge: **${names.join(', ')}** (+${BADGE_BONUS * 100 * earned.length}% production forever)`,
+    announce: big.length ? `🏅 ${who} earned **${big.join(', ')}**.` : undefined,
+  };
+}
 
 /** Weekly rule twists. Each one multiplies some of these base values. */
 const BASE_MODS = { work: 1, build: 1, milestone: 1, project: 1, heist: 1, heistLoot: 1, jackpot: 1, stock: 1, drops: 1, bosses: 1, bossHp: 1, rally: 1, daily: 1 };
@@ -245,7 +293,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1,
+    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1, stats: {},
   };
 }
 
@@ -309,6 +357,7 @@ function earn(g: Guild, p: Player, amount: number) {
 export function work(g: Guild, p: Player, now: number, roll: number): Result {
   if (now - p.lastWork < WORK_COOLDOWN_MS) return { notice: '⏳ Catch your breath — one swing per second.' };
   p.lastWork = now;
+  count(p, 'work');
   const crit = roll < 0.04;
   const amount = workPower(g, p, now) * (crit ? 10 : 1);
   earn(g, p, amount);
@@ -332,10 +381,16 @@ export function buyGen(g: Guild, p: Player, k: number, amount: number | 'max'): 
   if (n < 1 || p.coins < cost) return { notice: `❌ You can't afford that ${gen.name} yet.` };
   p.coins -= cost;
   p.gens[k] += n;
-  const rate = baseRate(g, p.gens);
+  count(p, 'buildings', n);
+  setRate(g, p);
+  return { notice: `${gen.emoji} Bought **${n}× ${gen.name}** for ${fmt(cost)} 🪙.` };
+}
+
+/** A player's base rate comes from their buildings and badges. */
+export function setRate(g: Guild, p: Player) {
+  const rate = baseRate(g, p.gens) * (1 + BADGE_BONUS * badgeTiers(p));
   g.rate += rate - p.rate;
   p.rate = rate;
-  return { notice: `${gen.emoji} Bought **${n}× ${gen.name}** for ${fmt(cost)} 🪙.` };
 }
 
 /** Spend down the wallet on whichever affordable building pays back fastest, repeatedly. */
@@ -364,6 +419,7 @@ export function fund(g: Guild, p: Player, i: number, who: string): Result {
   if (amount < 1) return { notice: '❌ You have nothing to donate.' };
   p.coins -= amount;
   project.funded += amount;
+  count(p, 'donations');
   const notice = `🤝 Donated ${fmt(amount)} 🪙 to the ${PROJECTS[i].name}.`;
   if (project.funded < projectCost(g, i, project.level)) return { notice };
   project.level++;
@@ -388,14 +444,16 @@ export function daily(g: Guild, p: Player, now: number): Result {
   if (p.dailyDay === day) return { notice: `🎁 Already claimed — next bonus <t:${(day + 1) * 86_400}:R>.` };
   p.streak = nextStreak(p, day);
   p.dailyDay = day;
+  count(p, 'dailies');
   const amount = dailyAmount(g, p, now);
   earn(g, p, amount);
   return { notice: `🎁 Daily bonus: +${fmt(amount)} 🪙 (day ${p.streak} streak).` };
 }
 
-export function rally(g: Guild, now: number, who: string): Result {
+export function rally(g: Guild, p: Player, now: number, who: string): Result {
   if (now < g.rallyReadyAt) return { notice: `🖨️ The money printer is cooling down — ready again <t:${Math.ceil(g.rallyReadyAt / 1000)}:R>.` };
   const { rally } = mods(g);
+  count(p, 'printers');
   g.rallyUntil = now + RALLY_MS * rally;
   g.rallyReadyAt = now + RALLY_COOLDOWN_MS / rally;
   return {
@@ -447,6 +505,7 @@ export function claimDrop(g: Guild, p: Player, id: number, userId: string, now: 
   if (g.dropBy === userId) return { claimed: false, notice: "💸 Not yours — your hustle attracted it, but it's for the rest of the guild." };
   if (g.dropClaims.includes(userId)) return { claimed: false, notice: '💸 You already cashed this one.' };
   g.dropClaims.push(userId);
+  count(p, 'checks');
   const amount = Math.max(500, g.rate * 600) * multiplier(g, now);
   earn(g, p, amount);
   return { claimed: true, notice: `${EMOJI.jpow} <@${userId}> cashed a stimulus check: **+${fmt(amount)} 🪙**` };
@@ -491,6 +550,7 @@ export function collectLoot(g: Guild, p: Player, userId: string): string | undef
   const amount = g.loot[userId];
   if (!amount) return;
   delete g.loot[userId];
+  count(p, 'bosses');
   earn(g, p, amount);
   return `⚔️ Boss loot collected: **+${fmt(amount)} 🪙**`;
 }
@@ -549,6 +609,7 @@ export function trade(g: Guild, p: Player, side: string, percent: number): Resul
   p.shares *= 1 - fraction;
   p.invested *= 1 - fraction;
   p.coins += proceeds;
+  if (profit > 0) count(p, 'trades');
   return { notice: `${profit >= 0 ? '💰' : '🧻'} Sold for ${fmt(proceeds)} 🪙 (${profit >= 0 ? '+' : '−'}${fmt(Math.abs(profit))}).` };
 }
 
@@ -563,14 +624,17 @@ export function yolo(g: Guild, p: Player, size: string, now: number, roll: numbe
   const win = roll < YOLO_WIN_CHANCE;
   if (win) {
     p.coins += bet;
+    count(p, 'yolos');
   } else {
     p.coins -= bet;
+    count(p, 'rekt');
     p.yoloLost += bet;
     g.pot += bet / 2;
   }
   const prize = jackpotRoll < odds ? Math.min(g.pot, bet * 50) : 0;
   p.coins += prize;
   g.pot -= prize;
+  if (prize >= 1) count(p, 'jackpots');
 
   // One public all-in story per player every ten minutes, so a hot streak doesn't flood the channel.
   const notable = fraction === 1 && bet >= eraGoal(g.era) / 1000 && now - p.lastYoloNews >= YOLO_NEWS_COOLDOWN_MS;
@@ -603,6 +667,7 @@ export function heist(g: Guild, p: Player, target: Player | undefined, now: numb
     const loot = Math.min(target.coins / 10, Math.max(100, p.coins, p.rate * multiplier(g, now) * 3600)) * m.heistLoot;
     target.coins -= loot;
     target.shieldUntil = now + HEIST_SHIELD_MS;
+    count(p, 'heists');
     p.coins += loot;
     return { notice: `🥷 Clean getaway: +${fmt(loot)} 🪙`, announce: `🥷 ${who} robbed ${victim} for **${fmt(loot)} 🪙** and got away with it.` };
   }
@@ -610,6 +675,7 @@ export function heist(g: Guild, p: Player, target: Player | undefined, now: numb
   const bail = Math.min(p.coins, Math.max(p.coins / 10, p.rate * multiplier(g, now) * 600));
   p.coins -= bail;
   target.coins += bail;
+  count(p, 'busts');
   return { notice: `🚨 Busted! You paid ${fmt(bail)} 🪙 bail.`, announce: `🚨 ${who} got caught robbing ${victim} and paid them ${fmt(bail)} 🪙 in bail. ${EMOJI.huh}` };
 }
 
