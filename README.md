@@ -22,7 +22,10 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   minutes every member except whoever triggered it can grab one, worth ten minutes of the whole
   guild's income.
 - Every few hours a **raid boss** attacks. For 20 minutes every Work swing hits it; if the guild
-  beats it in time, each fighter gets twice their damage back as loot.
+  beats it in time, each fighter gets twice their damage back as loot. Bosses can roll a twist:
+  Armored, Enraged, Swarming (more fighters hit harder) or Bounty (the finishing blow pays out).
+- **Badges** count everything you do, from heists to daily bonuses to YOLO losses. Each has endless
+  tiers (1, 10, 100… of that action), and every tier adds 2% production forever.
 - Public events are folded into a single **news** message that is edited in place, so a busy guild
   doesn't flood the channel.
 - Every week is a **season**, ending Monday 00:00 UTC. The member who earned the most that week wins

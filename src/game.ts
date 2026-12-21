@@ -31,7 +31,7 @@ export interface Guild {
   seed: number;
   stock: { price: number; tick: number; history: number[] };
   /** Raid boss everyone fights with Work, or null; it escapes at `until`. */
-  boss: { name: string; hp: number; maxHp: number; until: number; dmg: Record<string, number> } | null;
+  boss: { name: string; affix: number; hp: number; maxHp: number; until: number; dmg: Record<string, number> } | null;
   /** When the next boss is due, or 0 if unscheduled. */
   nextBoss: number;
   /** Boss loot waiting for each fighter to collect on their next action. */
@@ -150,6 +150,14 @@ const BOSS_MS = 20 * 60_000;
 /** Boss HP in seconds of the whole guild's production: two or three people swinging for five to ten minutes. */
 const BOSS_HP_SECONDS = 400;
 const BOSS_LOOT = 2;
+/** Each boss rolls one twist; the plain one changes nothing. */
+export const AFFIXES = [
+  { tag: '', effect: '', dmg: 1, time: 1, loot: 1, crowd: 0, bounty: 0 },
+  { tag: '🛡️ Armored', effect: 'swings do half damage, but loot is ×3', dmg: 0.5, time: 1, loot: 3, crowd: 0, bounty: 0 },
+  { tag: '⏱️ Enraged', effect: 'escapes in 10 minutes, but loot is ×3', dmg: 1, time: 0.5, loot: 3, crowd: 0, bounty: 0 },
+  { tag: '🐉 Swarming', effect: 'every extra fighter makes everyone hit 50% harder', dmg: 1, time: 1, loot: 1, crowd: 0.5, bounty: 0 },
+  { tag: '💰 Bounty', effect: 'the finishing blow pays a bounty worth its full HP', dmg: 1, time: 1, loot: 1, crowd: 0, bounty: 1 },
+];
 const BOSSES = ['The Rug Puller', 'Paper-Hands Pete', 'The Margin Call', 'Gas Fee Goblin', 'The Bear Market', 'FUD Hydra', 'The Exit Scammer', 'Bag Holder Prime'];
 const WEEK_MS = 7 * DAY_MS;
 /** Seasons end Mondays at 00:00 UTC (Sunday evening in the Americas). The epoch was a Thursday. */
@@ -519,23 +527,31 @@ export function rollBoss(g: Guild, now: number, roll: number): string | undefine
   if (!due) return;
   const hp = Math.max(1000, g.rate * BOSS_HP_SECONDS) * multiplier(g, now) * m.bossHp;
   const name = BOSSES[Math.floor(roll * 1e6) % BOSSES.length];
-  g.boss = { name, hp, maxHp: hp, until: now + BOSS_MS, dmg: {} };
-  return `👹 **${name}** is attacking the guild! **${fmt(hp)} HP**, escapes <t:${Math.ceil(g.boss.until / 1000)}:R>. Every **Work** swing in \`/tycoon\` hits it. Beat it together and everyone who fought gets ${BOSS_LOOT}× their damage back as loot.`;
+  const affix = Math.floor(roll * 1e3) % AFFIXES.length;
+  const { tag, effect, time } = AFFIXES[affix];
+  g.boss = { name, affix, hp, maxHp: hp, until: now + BOSS_MS * time, dmg: {} };
+  return `👹 **${name}** is attacking the guild!${tag && ` It's **${tag}**: ${effect}.`} **${fmt(hp)} HP**, escapes <t:${Math.ceil(g.boss.until / 1000)}:R>. ` +
+    `Every **Work** swing in \`/tycoon\` hits it. Beat it together and everyone who fought gets ${BOSS_LOOT * AFFIXES[affix].loot}× their damage back as loot.`;
 }
 
 /** Work swings damage the boss; returns news when it goes down. */
 export function hitBoss(g: Guild, userId: string, amount: number, now: number): string | undefined {
   const b = g.boss;
   if (!b || now >= b.until || amount <= 0) return;
-  const hit = Math.min(amount, b.hp);
+  const affix = AFFIXES[b.affix];
+  b.dmg[userId] ??= 0;
+  const hit = Math.min(amount * affix.dmg * (1 + affix.crowd * (Object.keys(b.dmg).length - 1)), b.hp);
   b.hp -= hit;
-  b.dmg[userId] = (b.dmg[userId] ?? 0) + hit;
+  b.dmg[userId] += hit;
   if (b.hp > 0) return;
   g.boss = null;
   const ranked = Object.entries(b.dmg).sort((x, y) => y[1] - x[1]);
-  for (const [id, dmg] of ranked) g.loot[id] = (g.loot[id] ?? 0) + BOSS_LOOT * dmg;
+  const loot = BOSS_LOOT * affix.loot;
+  for (const [id, dmg] of ranked) g.loot[id] = (g.loot[id] ?? 0) + loot * dmg;
+  g.loot[userId] += affix.bounty * b.maxHp;
   const [mvp, mvpDmg] = ranked[0];
-  return `⚔️ **${b.name}** is down! ${ranked.length} fighter${ranked.length > 1 ? 's' : ''} split **${fmt(BOSS_LOOT * b.maxHp)} 🪙**. MVP <@${mvp}> with ${Math.round((100 * mvpDmg) / b.maxHp)}% of the damage.`;
+  return `⚔️ **${b.name}** is down! ${ranked.length} fighter${ranked.length > 1 ? 's' : ''} split **${fmt(loot * b.maxHp)} 🪙**. MVP <@${mvp}> with ${Math.round((100 * mvpDmg) / b.maxHp)}% of the damage.` +
+    (affix.bounty ? ` <@${userId}> landed the finishing blow for a **${fmt(affix.bounty * b.maxHp)} 🪙** bounty.` : '');
 }
 
 /** A boss that outlasts its timer escapes. */

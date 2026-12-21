@@ -1,6 +1,6 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  BADGES, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  AFFIXES, BADGES, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { BadgeKey, Guild, Player } from './game.ts';
@@ -77,7 +77,8 @@ function home({ g, p, userId, now }: Panel) {
   const boss = g.boss && now < g.boss.until ? g.boss : null;
   return [
     ...(boss ? [text(
-      `👹 **${boss.name}** ${bar(boss.hp / boss.maxHp, 12)} ${fmt(boss.hp)} HP · escapes <t:${Math.ceil(boss.until / 1000)}:R>\n` +
+      `👹 **${boss.name}** ${AFFIXES[boss.affix].tag} ${bar(boss.hp / boss.maxHp, 12)} ${fmt(boss.hp)} HP · escapes <t:${Math.ceil(boss.until / 1000)}:R>\n` +
+      (AFFIXES[boss.affix].effect && `-# ${AFFIXES[boss.affix].effect}\n`) +
       `-# Every Work swing hits it · your damage ${fmt(boss.dmg[userId] ?? 0)} · ${Object.keys(boss.dmg).length} fighting`,
     )] : []),
     ...(p.lifetime ? [] : [text(

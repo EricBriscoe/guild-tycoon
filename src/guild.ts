@@ -184,8 +184,8 @@ export class GuildDO extends DurableObject<Env> {
     const { feed, ...g } = this.g;
     const players = this.sql.exec<{ data: string }>('SELECT data FROM players ORDER BY seen DESC').toArray()
       .map(({ data }) => {
-        const { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares } = JSON.parse(data);
-        return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares };
+        const { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares, stats } = JSON.parse(data);
+        return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares, stats };
       });
     return { g, players };
   }

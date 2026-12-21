@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
 } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
@@ -205,6 +205,22 @@ test('raid boss: spawns on schedule, splits loot by damage, or escapes', () => {
   assert.equal(tickBoss(g, g.boss!.until - 1), undefined);
   assert.ok(tickBoss(g, g.boss!.until)?.includes('escaped'));
   assert.equal(g.boss, null);
+});
+
+test('boss affixes: swarming rewards more fighters, bounties pay the finisher', () => {
+  const { g } = setup();
+  g.rate = 10;
+  rollBoss(g, 1000, 0);
+  rollBoss(g, g.nextBoss, 0);
+  const t = g.boss!.until - 1;
+  g.boss!.affix = AFFIXES.findIndex((a) => a.tag.includes('Swarming'));
+  hitBoss(g, 'a', 100, t);
+  hitBoss(g, 'b', 100, t);
+  hitBoss(g, 'c', 100, t);
+  assert.deepEqual(Object.values(g.boss!.dmg), [100, 150, 200]);
+  g.boss!.affix = AFFIXES.findIndex((a) => a.tag.includes('Bounty'));
+  assert.match(hitBoss(g, 'c', 1e9, t)!, /finishing blow/);
+  near(g.loot.c, 2 * (200 + 3550) + 4000);
 });
 
 test('seasons end on Mondays, crown the top earner and start everyone fresh', () => {
