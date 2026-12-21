@@ -259,7 +259,7 @@ export class GuildDO extends DurableObject<Env> {
       `SELECT id, ${score} AS score, earned, rate, wins FROM (
          SELECT id, data, earned + IIF(run = ?2, rate * (?1 - idx), 0) AS earned, IIF(run = ?2, rate, 0) AS rate,
            COALESCE(json_extract(data, '$.wins'), 0) AS wins
-         FROM players WHERE COALESCE(json_extract(data, '$.season'), ?3) = ?3
+         FROM players WHERE json_extract(data, '$.season') = ?3
        ) ORDER BY score DESC, earned DESC LIMIT 10`,
       this.g.idx, this.g.ascensions, this.g.season,
     ).toArray();
