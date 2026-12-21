@@ -230,8 +230,8 @@ test('seasons end on Mondays, crown the top earner and start everyone fresh', ()
   buyGen(g, p, 0, 1);
   work(g, p, 5000, 0.99);
   g.era = 9;
-  const news = endSeason(g, sunday, [{ id: 'a', earned: 5 }, { id: 'b', earned: 1 }]);
-  assert.match(news, /Season 1 is over.*<@a> is the champion.*🥈 <@b>.*Season 2/);
+  const news = endSeason(g, sunday, [{ id: 'a', score: 5 }, { id: 'b', score: 1 }]);
+  assert.match(news, /Season 1 is over.*<@a> is the 💸 Hustler champion with 5 stimulus checks cashed.*🥈 <@b>.*Season 2[\s\S]*Tycoon/);
   assert.deepEqual([g.season, g.champion, g.era, g.stars, g.seasonEnds], [2, 'a', 1, starsFor(9), Date.UTC(2026, 11, 14)]);
   settle(g, p);
   assert.deepEqual([p.season, p.earned, p.coins, p.rate], [2, 0, 0, 0]);

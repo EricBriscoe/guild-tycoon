@@ -79,6 +79,8 @@ export interface Player {
   buyAmount: 1 | 10 | 'max';
   /** Lifetime action counts behind badges; never reset. */
   stats: Partial<Record<BadgeKey, number>>;
+  /** `stats` when this season started, so contests can count this season's actions. */
+  base: Partial<Record<BadgeKey, number>>;
 }
 
 export interface Result {
@@ -194,6 +196,17 @@ export const badgeTier = (key: BadgeKey, count = 0) =>
   count < BADGES[key].base ? 0 : Math.floor(Math.log10(count / BADGES[key].base) + 1e-9) + 1;
 export const badgeTiers = (p: Player) =>
   (Object.keys(BADGES) as BadgeKey[]).reduce((sum, key) => sum + badgeTier(key, p.stats[key]), 0);
+/** What wins each season rotates weekly, so the crown isn't always the heaviest clicker's. Ties go to coins earned. */
+export const CONTESTS = [
+  { key: 'earned', emoji: '💰', title: 'Tycoon', goal: 'coins earned' },
+  { key: 'heists', emoji: '🥷', title: 'Kingpin', goal: 'successful heists' },
+  { key: 'bosses', emoji: '⚔️', title: 'Raider', goal: 'bosses beaten' },
+  { key: 'checks', emoji: '💸', title: 'Hustler', goal: 'stimulus checks cashed' },
+] as const;
+export const contest = (season: number) => CONTESTS[(season + 2) % CONTESTS.length];
+export const contestScore = (season: number, score: number) =>
+  contest(season).key === 'earned' ? `${fmt(score)} 🪙 earned` : `${score} ${contest(season).goal}`;
+
 const count = (p: Player, key: BadgeKey, n = 1) => { p.stats[key] = (p.stats[key] ?? 0) + n; };
 
 const ROMAN: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
@@ -301,7 +314,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1, stats: {},
+    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1, stats: {}, base: {},
   };
 }
 
@@ -340,7 +353,7 @@ export function tick(g: Guild, now: number) {
 
 /** Credit a player's passive income since they last settled. Call after `tick`. */
 export function settle(g: Guild, p: Player) {
-  if (p.season !== g.season) Object.assign(p, { season: g.season, earned: 0 });
+  if (p.season !== g.season) Object.assign(p, { season: g.season, earned: 0, base: { ...p.stats } });
   if (p.run !== g.ascensions) {
     Object.assign(p, { run: g.ascensions, coins: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0, shares: 0, invested: 0 });
   } else {
@@ -476,7 +489,7 @@ export const nextSeasonEnd = (t: number) => (Math.floor((t - SEASON_OFFSET_MS) /
  * Close the season: crown the top earner, bank stars for the era reached and reset the guild to Era 1.
  * Bumping `ascensions` resets each player lazily on their next settle; boss fights and loot don't carry over.
  */
-export function endSeason(g: Guild, now: number, podium: { id: string; earned: number }[]): string {
+export function endSeason(g: Guild, now: number, podium: { id: string; score: number }[]): string {
   const stars = starsFor(g.era);
   const season = g.season + 1;
   Object.assign(g, {
@@ -486,10 +499,10 @@ export function endSeason(g: Guild, now: number, podium: { id: string; earned: n
   const [first, ...rest] = podium;
   if (first) g.champion = first.id;
   return `🏁 **Season ${season - 1} is over!** ` +
-    (first ? `🏆 <@${first.id}> is the champion with ${fmt(first.earned)} 🪙 earned` + rest.map((r, i) => `, ${['🥈', '🥉'][i]} <@${r.id}>`).join('') + '. ' : '') +
+    (first ? `🏆 <@${first.id}> is the ${contest(season - 1).emoji} ${contest(season - 1).title} champion with ${contestScore(season - 1, first.score)}` + rest.map((r, i) => `, ${['🥈', '🥉'][i]} <@${r.id}>`).join('') + '. ' : '') +
     (stars ? `The guild banked +${stars} ⭐. ` : '') +
     `**Season ${g.season}** starts now: everyone is back to zero, ends <t:${g.seasonEnds / 1000}:R>.\n` +
-    `This week: ${mutatorList(g)}`;
+    `The crown goes to the ${contest(season).emoji} **${contest(season).title}**: most ${contest(season).goal}. This week: ${mutatorList(g)}`;
 }
 
 export const mutatorList = (g: Guild) => g.mutators.map((i) => `${MUTATORS[i].emoji} **${MUTATORS[i].name}** (${MUTATORS[i].effect})`).join(' · ');

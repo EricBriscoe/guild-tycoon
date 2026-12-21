@@ -1,13 +1,13 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  AFFIXES, BADGES, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, STAR_ERA, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { BadgeKey, Guild, Player } from './game.ts';
 
 export type View = 'home' | 'build' | 'guild' | 'top' | 'heist' | 'stonks';
 export type Amount = Player['buyAmount'];
-export interface TopRow { id: string; earned: number; rate: number; wins: number }
+export interface TopRow { id: string; score: number; earned: number; rate: number; wins: number }
 export interface Panel {
   view: View;
   g: Guild;
@@ -51,11 +51,12 @@ function header({ g, now }: Panel) {
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
     `-# ⭐ ${g.stars} stars · ×${fmt(multiplier(g, now))} production${eta}${rallyLine}\n` +
-    `-# 🏁 Season ${g.season} ends <t:${g.seasonEnds / 1000}:R> · ${g.mutators.map((i) => MUTATORS[i].emoji + ' ' + MUTATORS[i].name).join(' · ')}`,
+    `-# 🏁 Season ${g.season}: ${contest(g.season).emoji} ${contest(g.season).title} week, ends <t:${g.seasonEnds / 1000}:R> · ${g.mutators.map((i) => MUTATORS[i].emoji + ' ' + MUTATORS[i].name).join(' · ')}`,
   );
 }
 
 const BADGE_KEYS = Object.keys(BADGES) as BadgeKey[];
+const crown = (g: Guild) => `${contest(g.season).emoji} ${contest(g.season).title}: most ${contest(g.season).goal}`;
 
 const badge = ({ key, tier, need, have }: ReturnType<typeof nextBadge>) =>
   `${badgeName(key, tier)} at ${fmt(need)} ${BADGES[key].counts} (${fmt(have)}/${fmt(need)})`;
@@ -147,7 +148,7 @@ function guild({ g, p, members }: Panel) {
     }),
     separator,
     text(
-      `🏁 **Season ${g.season}** ends <t:${g.seasonEnds / 1000}:R>. The top earner wins the 🏆 Tycoon Champion role, then everyone restarts at Era 1. ` +
+      `🏁 **Season ${g.season}** ends <t:${g.seasonEnds / 1000}:R>. This week's crown, and the 🏆 Tycoon Champion role, goes to the ${crown(g)}. Then everyone restarts at Era 1. ` +
       `The guild keeps ⭐ for the era it reached (+${STAR_BONUS * 100}% production each): ` +
       (stars ? `**+${stars} ⭐** if the season ended now.` : `stars start at Era ${STAR_ERA}.`) +
       `\n**This week:** ${mutatorList(g)}`,
@@ -193,18 +194,20 @@ function heist({ g, p, now }: Panel) {
   ];
 }
 
-export function leaderboard(top: TopRow[], mult: number) {
-  if (!top.length) return '*Nobody has earned anything yet — be the first with `/tycoon`.*';
+export function leaderboard(g: Guild, top: TopRow[], mult: number) {
+  if (!top.length) return '*Nobody has played this season yet — be the first with `/tycoon`.*';
+  const earnedOnly = contest(g.season).key === 'earned';
   const medals = ['🥇', '🥈', '🥉'];
   return top
-    .map((r, i) => `${medals[i] ?? `**${i + 1}.**`} <@${r.id}>${r.wins ? ` 🏆×${r.wins}` : ''} — ${fmt(r.earned)} 🪙 · +${fmt(r.rate * mult)}/s`)
+    .map((r, i) => `${medals[i] ?? `**${i + 1}.**`} <@${r.id}>${r.wins ? ` 🏆×${r.wins}` : ''} — ` +
+      (earnedOnly ? '' : `**${r.score}** · `) + `${fmt(r.earned)} 🪙 · +${fmt(r.rate * mult)}/s`)
     .join('\n');
 }
 
 const VIEWS: Record<View, (panel: Panel) => object[]> = {
   home, build, guild, heist, stonks,
   top: ({ top, shame, g, p, now }) => [
-    text(`**Season ${g.season} leaderboard** — ends <t:${g.seasonEnds / 1000}:R>\n${leaderboard(top, multiplier(g, now))}`),
+    text(`**Season ${g.season}: ${crown(g)}** — ends <t:${g.seasonEnds / 1000}:R>\n${leaderboard(g, top, multiplier(g, now))}`),
     separator,
     text(
       `**🏅 Your badges** — each tier is +${BADGE_BONUS * 100}% production forever, and every badge has endless tiers\n` +
@@ -265,8 +268,8 @@ export function renderTop(g: Guild, now: number, top: TopRow[]) {
       components: [text(
         `## 🏆 Guild Tycoon — ${eraName(g.era)}\n` +
         `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙 · ⭐ ${g.stars}\n` +
-        `🏁 Season ${g.season} ends <t:${g.seasonEnds / 1000}:R>\n\n` +
-        leaderboard(top, multiplier(g, now)),
+        `🏁 Season ${g.season}: ${crown(g)} · ends <t:${g.seasonEnds / 1000}:R>\n\n` +
+        leaderboard(g, top, multiplier(g, now)),
       )],
     }],
   };

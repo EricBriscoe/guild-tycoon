@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, daily, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work, yolo,
+  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, contest, daily, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work, yolo,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -250,19 +250,24 @@ export class GuildDO extends DurableObject<Env> {
     return this.sql.exec<{ n: number }>(query, ...bindings).one().n;
   }
 
-  /** This season's top earners, counting passive income they haven't collected yet. */
+  /** This season's contest leaders. Coins earned count passive income not yet collected, and break ties. */
   private top(): TopRow[] {
+    const { key } = contest(this.g.season);
+    const score = key === 'earned' ? 'earned'
+      : `COALESCE(json_extract(data, '$.stats.${key}'), 0) - COALESCE(json_extract(data, '$.base.${key}'), 0)`;
     return this.sql.exec<TopRow & Record<string, SqlStorageValue>>(
-      `SELECT id, earned + IIF(run = ?2, rate * (?1 - idx), 0) AS earned, IIF(run = ?2, rate, 0) AS rate,
-         COALESCE(json_extract(data, '$.wins'), 0) AS wins
-       FROM players WHERE COALESCE(json_extract(data, '$.season'), ?3) = ?3 ORDER BY 2 DESC LIMIT 10`,
+      `SELECT id, ${score} AS score, earned, rate, wins FROM (
+         SELECT id, data, earned + IIF(run = ?2, rate * (?1 - idx), 0) AS earned, IIF(run = ?2, rate, 0) AS rate,
+           COALESCE(json_extract(data, '$.wins'), 0) AS wins
+         FROM players WHERE COALESCE(json_extract(data, '$.season'), ?3) = ?3
+       ) ORDER BY score DESC, earned DESC LIMIT 10`,
       this.g.idx, this.g.ascensions, this.g.season,
     ).toArray();
   }
 
   private shame(): TopRow[] {
     return this.sql.exec<TopRow & Record<string, SqlStorageValue>>(
-      `SELECT id, json_extract(data, '$.yoloLost') AS earned, rate, 0 AS wins FROM players
+      `SELECT id, 0 AS score, json_extract(data, '$.yoloLost') AS earned, rate, 0 AS wins FROM players
        WHERE json_extract(data, '$.yoloLost') >= 1 ORDER BY 2 DESC LIMIT 3`,
     ).toArray();
   }

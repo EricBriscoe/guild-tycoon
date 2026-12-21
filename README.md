@@ -28,8 +28,9 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   tiers (1, 10, 100… of that action), and every tier adds 2% production forever.
 - Public events are folded into a single **news** message that is edited in place, so a busy guild
   doesn't flood the channel.
-- Every week is a **season**, ending Monday 00:00 UTC. The member who earned the most that week wins
-  the 🏆 Tycoon Champion role, and everyone restarts at Era 1. From Era 8 the guild banks stars that
+- Every week is a **season**, ending Monday 00:00 UTC. What wins rotates weekly: most coins earned,
+  most successful heists, most bosses beaten or most stimulus checks cashed. The winner gets the
+  🏆 Tycoon Champion role, and everyone restarts at Era 1. From Era 8 the guild banks stars that
   boost production in every later season.
 - Each season rolls two **mutators** that twist the rules for the week, such as Crime Wave (heists
   succeed more often and steal twice as much), Boss Rush or Gold Rush.
