@@ -178,6 +178,17 @@ export class GuildDO extends DurableObject<Env> {
     return endSeason(g, now, podium);
   }
 
+  /** Snapshot for keeping an eye on the live game. */
+  stats() {
+    const { feed, ...g } = this.g;
+    const players = this.sql.exec<{ data: string }>('SELECT data FROM players ORDER BY seen DESC').toArray()
+      .map(({ data }) => {
+        const { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares } = JSON.parse(data);
+        return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares };
+      });
+    return { g, players };
+  }
+
   /** Called by the Worker after it posts a new news message. */
   setFeed(token: string, id: string) {
     Object.assign(this.g.feed, { token, id });

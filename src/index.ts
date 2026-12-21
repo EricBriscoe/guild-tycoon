@@ -66,6 +66,11 @@ async function crown(guildId: string, botToken: string, { winner, previous }: Cr
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === '/stats') {
+      if (request.headers.get('authorization') !== `Bot ${env.DISCORD_TOKEN}`) return new Response('Unauthorized', { status: 401 });
+      return Response.json(await env.GUILD.get(env.GUILD.idFromName(url.searchParams.get('guild') ?? '')).stats());
+    }
     if (request.method !== 'POST') return new Response('Guild Tycoon is running. Use /tycoon in your Discord server.');
     const body = await request.text();
     if (!(await verify(request, body, env.DISCORD_PUBLIC_KEY))) return new Response('Bad signature', { status: 401 });
