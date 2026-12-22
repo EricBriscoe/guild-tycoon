@@ -21,8 +21,11 @@ test('working earns coins and guild progress, with a cooldown', () => {
   assert.equal(g.progress, 3);
   work(g, p, 5500, 0.99);
   assert.equal(p.coins, 3);
-  work(g, p, 6000, 0);
-  assert.equal(p.coins, 33);
+  // A crit one second later lands at a fifth of its power; five seconds of rest restores it.
+  assert.match(work(g, p, 6000, 0).notice, /20% power/);
+  assert.equal(p.coins, 9);
+  work(g, p, 11_000, 0.99);
+  assert.equal(p.coins, 12);
 });
 
 test('max affordable matches the bulk cost formula', () => {
