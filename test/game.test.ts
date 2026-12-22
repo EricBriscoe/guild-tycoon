@@ -26,6 +26,9 @@ test('working earns coins and guild progress, with a cooldown', () => {
   assert.equal(p.coins, 9);
   work(g, p, 11_000, 0.99);
   assert.equal(p.coins, 12);
+  // Rest banks up to a minute: 12 full swings' worth.
+  assert.match(work(g, p, 500_000, 0.99).notice, /rested ×12/);
+  assert.equal(p.coins, 48);
 });
 
 test('max affordable matches the bulk cost formula', () => {

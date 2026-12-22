@@ -7,8 +7,8 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
 
 - `/tycoon` opens your private workshop. `/top` posts the server leaderboard.
 - **Work** for coins, upgrade your tool, and buy buildings that earn while you're away. Every 25 of a
-  building doubles its output. A swing needs 5 seconds of rest for full power (except during boss
-  fights), so steady play earns as much as mashing.
+  building doubles its output. Outside boss fights a swing's power grows with rest (full after 5
+  seconds, up to 12× after a minute), so one swing a minute earns as much as mashing.
 - Everything anyone earns fills the guild's **era** bar. Each new era doubles production for the whole
   server, forever, with no last era.
 - Donate coins to shared **projects**: the Guildhall (production), Forge (work power) and Beacon

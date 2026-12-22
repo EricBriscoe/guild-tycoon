@@ -134,8 +134,12 @@ const EMOJI = {
 };
 
 const WORK_COOLDOWN_MS = 1_000;
-/** Outside boss fights a swing reaches full power after this much rest, so mashing doesn't out-earn steady play. */
+/**
+ * Outside boss fights a swing's power grows with rest: full after 5s, banking up to 12× over a minute.
+ * Swinging once a minute earns as much as mashing, so active play doesn't mean clicking to a metronome.
+ */
 const WORK_REST_MS = 5_000;
+const WORK_BANK_MS = 60_000;
 const RALLY_MS = 15 * 60_000;
 const RALLY_COOLDOWN_MS = 2 * 3_600_000;
 const DAY_MS = 86_400_000;
@@ -389,15 +393,16 @@ function earn(g: Guild, p: Player, amount: number) {
 
 export function work(g: Guild, p: Player, now: number, roll: number): Result {
   if (now - p.lastWork < WORK_COOLDOWN_MS) return { notice: '⏳ Catch your breath — one swing per second.' };
-  const rest = g.boss ? 1 : Math.min(1, (now - p.lastWork) / WORK_REST_MS);
+  const rest = g.boss ? 1 : Math.min(now - p.lastWork, WORK_BANK_MS) / WORK_REST_MS;
   p.lastWork = now;
   count(p, 'work');
   const crit = roll < 0.04;
   const amount = workPower(g, p, now) * rest * (crit ? 10 : 1);
   earn(g, p, amount);
   const lines = crit ? CRIT_LINES : WORK_LINES;
-  const tired = rest < 1 ? ` · 😮‍💨 ${Math.round(rest * 100)}% power, rest ${WORK_REST_MS / 1000}s for a full swing` : '';
-  return { notice: `${lines[Math.floor(roll * 1e6) % lines.length]} +${fmt(amount)} 🪙${tired}` };
+  const tag = rest < 1 ? ` · 😮‍💨 ${Math.round(rest * 100)}% power, swings recharge over ${WORK_REST_MS / 1000}s`
+    : rest > 1 ? ` · 😌 rested ×${fmt(rest)}` : '';
+  return { notice: `${lines[Math.floor(roll * 1e6) % lines.length]} +${fmt(amount)} 🪙${tag}` };
 }
 
 export function buyTool(p: Player): Result {
