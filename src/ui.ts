@@ -194,13 +194,18 @@ function heist({ g, p, now }: Panel) {
   ];
 }
 
+/** Right-aligns a column in inline code so rows line up in Discord's monospace font. */
+const column = (cells: string[]) => cells.map((s) => `\`${s.padStart(Math.max(...cells.map((c) => c.length)))}\``);
+const RANKS = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+
 export function leaderboard(g: Guild, top: TopRow[], mult: number) {
   if (!top.length) return '*Nobody has played this season yet — be the first with `/tycoon`.*';
   const earnedOnly = contest(g.season).key === 'earned';
-  const medals = ['🥇', '🥈', '🥉'];
+  const score = column(top.map((r) => String(r.score)));
+  const earned = column(top.map((r) => fmt(r.earned)));
+  const rate = column(top.map((r) => `+${fmt(r.rate * mult)}/s`));
   return top
-    .map((r, i) => `${medals[i] ?? `**${i + 1}.**`} <@${r.id}>${r.wins ? ` 🏆×${r.wins}` : ''} — ` +
-      (earnedOnly ? '' : `**${r.score}** · `) + `${fmt(r.earned)} 🪙 · +${fmt(r.rate * mult)}/s`)
+    .map((r, i) => `${RANKS[i]} ${earnedOnly ? '' : `${score[i]} · `}${earned[i]} 🪙 ${rate[i]} <@${r.id}>${r.wins ? ` 🏆×${r.wins}` : ''}`)
     .join('\n');
 }
 
@@ -214,7 +219,7 @@ const VIEWS: Record<View, (panel: Panel) => object[]> = {
       (BADGE_KEYS.filter((key) => badgeTier(key, p.stats[key])).map((key) => badgeName(key, badgeTier(key, p.stats[key]))).join(' · ') || '*None yet.*') +
       `\n-# Next: ${badge(nextBadge(p))}`,
     ),
-    ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost to YOLO\n${shame.map((r) => `<@${r.id}> — ${fmt(r.earned)} 🪙`).join('\n')}`)] : []),
+    ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost to YOLO\n${column(shame.map((r) => fmt(r.earned))).map((lost, i) => `${lost} 🪙 <@${shame[i].id}>`).join('\n')}`)] : []),
   ],
 };
 const NAV: [View, string][] = [['home', '🏠 Home'], ['build', '🏗️ Build'], ['stonks', '📈 Stonks'], ['guild', '🏰 Guild'], ['top', '🏆 Top']];
