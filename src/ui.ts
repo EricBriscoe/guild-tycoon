@@ -240,7 +240,9 @@ export function renderPanel(panel: Panel) {
         ],
       },
       row(...NAV.map(([view, label]) =>
-        button(`nav:${view}`, label, view === panel.view ? Style.Primary : Style.Secondary))),
+        // Flag an unclaimed daily bonus on the Home tab so players who live on Build don't miss it.
+        button(`nav:${view}`, view === 'home' && panel.p.dailyDay !== Math.floor(panel.now / 86_400_000) ? `${label} 🎁` : label,
+          view === panel.view ? Style.Primary : Style.Secondary))),
     ],
   };
 }
