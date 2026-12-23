@@ -73,6 +73,9 @@ test('rally boosts only while active', () => {
   buyGen(g, p, 1, 1);
   rally(g, p, 0, 'x');
   assert.equal(multiplier(g, 0), 2);
+  // Lump sums like the daily bonus ignore the printer, so they can't be timed into it.
+  assert.match(daily(g, p, 0).notice, /\+2.1K 🪙/); // not 4.2K
+  p.coins -= 2100;
   tick(g, 30 * 60_000); // 15 min at ×2, 15 min at ×1
   settle(g, p);
   near(p.coins, 900 * 2 + 900);

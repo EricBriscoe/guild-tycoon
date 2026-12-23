@@ -292,8 +292,9 @@ export const starFloor = (g: Guild) => Math.max(STAR_ERA, g.record - 1);
 export const starsFor = (g: Guild) => (g.era < starFloor(g) ? 0 : STARS_PER_ERA * (g.era - starFloor(g) + 1));
 export const rallyMult = (g: Guild) => 2 + 0.5 * g.projects[2].level;
 export const rallyActive = (g: Guild, now: number) => now < g.rallyUntil;
-export const multiplier = (g: Guild, now: number) =>
-  2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * STAR_BONUS ** g.stars * (rallyActive(g, now) ? rallyMult(g) : 1);
+/** Production multiplier without the money printer: lump sums use this so they can't be timed into a rally. */
+export const baseMultiplier = (g: Guild) => 2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * STAR_BONUS ** g.stars;
+export const multiplier = (g: Guild, now: number) => baseMultiplier(g) * (rallyActive(g, now) ? rallyMult(g) : 1);
 
 export const toolCost = (level: number) => 200 * 12 ** level;
 export const projectCost = (g: Guild, i: number, level: number) => PROJECTS[i].cost * PROJECTS[i].growth ** level * mods(g).project;
@@ -477,7 +478,7 @@ const nextStreak = (p: Player, day: number) => (p.dailyDay === day - 1 ? p.strea
 export function dailyAmount(g: Guild, p: Player, now: number) {
   const day = Math.floor(now / DAY_MS);
   const streak = p.dailyDay === day ? p.streak : nextStreak(p, day);
-  return (300 + 1800 * p.rate) * multiplier(g, now) * Math.min(streak, 7) * mods(g).daily;
+  return (300 + 1800 * p.rate) * baseMultiplier(g) * Math.min(streak, 7) * mods(g).daily;
 }
 
 export function daily(g: Guild, p: Player, now: number): Result {
@@ -548,7 +549,7 @@ export function claimDrop(g: Guild, p: Player, id: number, userId: string, now: 
   if (g.dropClaims.includes(userId)) return { claimed: false, notice: '💸 You already cashed this one.' };
   g.dropClaims.push(userId);
   count(p, 'checks');
-  const amount = Math.max(500, g.rate * 600) * multiplier(g, now);
+  const amount = Math.max(500, g.rate * 600) * baseMultiplier(g);
   earn(g, p, amount);
   return { claimed: true, notice: `${EMOJI.jpow} <@${userId}> cashed a stimulus check: **+${fmt(amount)} 🪙**` };
 }
@@ -559,7 +560,7 @@ export function rollBoss(g: Guild, now: number, roll: number): string | undefine
   const due = g.nextBoss > 0 && now >= g.nextBoss && !g.boss;
   if (g.nextBoss === 0 || due) g.nextBoss = now + (BOSS_MIN_MS + roll * BOSS_SPREAD_MS) * m.bosses;
   if (!due) return;
-  const hp = Math.max(1000, g.rate * BOSS_HP_SECONDS) * multiplier(g, now) * m.bossHp;
+  const hp = Math.max(1000, g.rate * BOSS_HP_SECONDS) * baseMultiplier(g) * m.bossHp;
   const name = BOSSES[Math.floor(roll * 1e6) % BOSSES.length];
   const affix = Math.floor(roll * 1e3) % AFFIXES.length;
   const { tag, effect, time } = AFFIXES[affix];
@@ -714,7 +715,7 @@ export function heist(g: Guild, p: Player, target: Player | undefined, now: numb
   const m = mods(g);
   if (roll < heistChance(g)) {
     // Capped by the robber's own means so newcomers can't empty a whale.
-    const loot = Math.min(target.coins / 10, Math.max(100, p.coins, p.rate * multiplier(g, now) * 3600)) * m.heistLoot;
+    const loot = Math.min(target.coins / 10, Math.max(100, p.coins, p.rate * baseMultiplier(g) * 3600)) * m.heistLoot;
     target.coins -= loot;
     target.shieldUntil = now + HEIST_SHIELD_MS;
     count(p, 'heists');
@@ -722,7 +723,7 @@ export function heist(g: Guild, p: Player, target: Player | undefined, now: numb
     return { notice: `🥷 Clean getaway: +${fmt(loot)} 🪙`, announce: `🥷 ${who} robbed ${victim} for **${fmt(loot)} 🪙** and got away with it.` };
   }
   // At least ten minutes of income, so spending down to zero first doesn't make heists free.
-  const bail = Math.min(p.coins, Math.max(p.coins / 10, p.rate * multiplier(g, now) * 600));
+  const bail = Math.min(p.coins, Math.max(p.coins / 10, p.rate * baseMultiplier(g) * 600));
   p.coins -= bail;
   target.coins += bail;
   count(p, 'busts');
