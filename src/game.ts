@@ -400,8 +400,9 @@ export function work(g: Guild, p: Player, now: number, roll: number): Result {
   const amount = workPower(g, p, now) * rest * (crit ? 10 : 1);
   earn(g, p, amount);
   const lines = crit ? CRIT_LINES : WORK_LINES;
-  const tag = rest < 1 ? ` · 😮‍💨 ${Math.round(rest * 100)}% power, swings recharge over ${WORK_REST_MS / 1000}s`
-    : rest > 1 ? ` · 😌 rested ×${fmt(rest)}` : '';
+  const at = (ms: number) => `<t:${Math.ceil((now + ms) / 1000)}:R>`;
+  const tag = g.boss ? '' : (rest < 1 ? ` · 😮‍💨 ${Math.round(rest * 100)}% power` : rest > 1 ? ` · 😌 rested ×${fmt(rest)}` : '') +
+    ` · 🔋 full ${at(WORK_REST_MS)}, max ×${WORK_BANK_MS / WORK_REST_MS} ${at(WORK_BANK_MS)}`;
   return { notice: `${lines[Math.floor(roll * 1e6) % lines.length]} +${fmt(amount)} 🪙${tag}` };
 }
 
