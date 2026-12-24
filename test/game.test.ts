@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
+  autoBuy, buyGen, daily, dividendYield, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
   claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
 } from '../src/game.ts';
 
@@ -169,13 +169,12 @@ test('seasons deal every mutator once before any repeats, and mutators change th
   assert.equal(mods(g).work, 0.5);
 });
 
-test('$MEME stays in bounds, and trades convert at the current price', () => {
+test('$MEME is deterministic, and trades convert at the current price', () => {
   const { g, p } = setup(1000);
   g.seed = 1234;
   tickStock(g, 15 * 60_000 * 1000);
   tickStock(g, 15 * 60_000 * 1400);
   assert.equal(g.stock.history.length, 24);
-  assert.ok(g.stock.history.every((h) => h >= 5 && h <= 5000));
   const again = { ...newGuild(0), seed: 1234 };
   tickStock(again, 15 * 60_000 * 1000);
   tickStock(again, 15 * 60_000 * 1400);
@@ -187,6 +186,37 @@ test('$MEME stays in bounds, and trades convert at the current price', () => {
   trade(g, p, 'sell', 100);
   near(p.coins, 1500);
   assert.deepEqual([p.shares, p.invested], [0, 0]);
+});
+
+test('$MEME climbs faster when the guild is growing, and relists each season', () => {
+  const price = (rate: number) => {
+    const { g } = setup();
+    Object.assign(g, { seed: 1234, rate, progress: 1000 });
+    tickStock(g, 15 * 60_000 * 1000);
+    return g.stock.price;
+  };
+  assert.ok(price(0.01) > price(0));
+  assert.equal(price(1e6), price(1e9)); // capped
+  const { g } = setup();
+  g.stock.price = 900;
+  endSeason(g, 0, []);
+  assert.equal(g.stock.price, 100);
+});
+
+test('$MEME dividends count as earnings and pay more on a deeper bag', () => {
+  const { g, p } = setup();
+  Object.assign(p, { shares: 10, rate: 1 });
+  g.stock.price = 100; // the bag is worth well under a day of income
+  const shallow = dividendYield(g, p);
+  p.shares = 1000;
+  near(dividendYield(g, p), 0.01);
+  assert.ok(shallow < 0.01);
+  g.dividends += 4 * 100; // an hour of ticks at 100
+  settle(g, p);
+  near(p.coins, 1000);
+  assert.deepEqual([p.earned, g.progress], [p.coins, p.coins]);
+  settle(g, p);
+  near(p.coins, 1000); // paid once
 });
 
 test('number formatting', () => {

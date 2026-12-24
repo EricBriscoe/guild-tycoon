@@ -1,6 +1,6 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  AFFIXES, BADGES, DEEP_HOURS, DIVIDEND_MAX, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, dividendYield, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
 } from './game.ts';
 import type { BadgeKey, Guild, Player } from './game.ts';
@@ -168,11 +168,12 @@ function stonks({ g, p }: Panel) {
   return [
     text(
       `**📈 $MEME** — **${price.toFixed(2)}** (${change(price, previous)})\n\`${chart}\`\n` +
-      `-# Last ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000} hours. The price moves every ${STOCK_TICK_MS / 60_000} minutes; pumps and rug pulls happen. Not financial advice.`,
+      `-# Last ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000} hours. The price moves every ${STOCK_TICK_MS / 60_000} minutes and climbs faster when the guild does; crashes happen. Not financial advice.`,
     ),
     text(
       `Wallet 🪙 **${fmt(p.coins)}** · Bag 🪙 **${fmt(bag)}**` +
-      (p.invested >= 1 ? ` (${change(bag, p.invested)} on ${fmt(p.invested)} invested)` : ''),
+      (p.invested >= 1 ? ` (${change(bag, p.invested)} on ${fmt(p.invested)} invested)` : '') +
+      `\n-# 💵 Dividends: +${fmt(bag * dividendYield(g, p))}/h (${(dividendYield(g, p) * 100).toFixed(1)}%). They count as earnings, and the rate climbs to ${DIVIDEND_MAX * 100}% once your bag is worth ${DEEP_HOURS} hours of your buildings' income.`,
     ),
     row(
       button('act:stonk:buy:25', 'Buy 25%', Style.Success, p.coins < 4),

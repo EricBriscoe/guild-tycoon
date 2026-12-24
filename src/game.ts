@@ -32,6 +32,8 @@ export interface Guild {
   /** Seeds this guild's $MEME price history. */
   seed: number;
   stock: { price: number; tick: number; history: number[] };
+  /** Sum of the $MEME price over every tick; dividends are paid on it, like `idx` for production. */
+  dividends: number;
   /** Raid boss everyone fights with Work, or null; it escapes at `until`. */
   boss: { name: string; affix: number; hp: number; maxHp: number; until: number; dmg: Record<string, number> } | null;
   /** When the next boss is due, or 0 if unscheduled. */
@@ -77,6 +79,8 @@ export interface Player {
   /** $MEME shares held, and the coins paid for them. */
   shares: number;
   invested: number;
+  /** `guild.dividends` when this player was last paid. */
+  dividends: number;
   /** Quantity selected on the Build tab. */
   buyAmount: 1 | 10 | 'max';
   /** Lifetime action counts behind badges; never reset. */
@@ -158,6 +162,20 @@ const HEIST_CHANCE = 0.4;
 const STOCK_BASE = 100;
 export const STOCK_TICK_MS = 15 * 60_000;
 export const STOCK_HISTORY = 24;
+/**
+ * $MEME acts like an index fund of the guild: each tick it grows a little, plus a share of how fast
+ * production is growing the guild's season earnings, up to a cap. Noise and rare crashes sit on top.
+ */
+const STOCK_GROWTH = 0.0005;
+const STOCK_PACE = 0.5;
+const STOCK_PACE_MAX = 0.005;
+const STOCK_NOISE = 0.048;
+const CRASH_CHANCE = 0.002;
+const CRASH = 0.16;
+/** Hourly dividend on a token bag, and on one worth DEEP_HOURS of the holder's building income. */
+const DIVIDEND_MIN = 0.001;
+export const DIVIDEND_MAX = 0.01;
+export const DEEP_HOURS = 24;
 const BOSS_MIN_MS = 3 * 3_600_000;
 const BOSS_SPREAD_MS = 3 * 3_600_000;
 const BOSS_MS = 20 * 60_000;
@@ -247,7 +265,7 @@ export function newBadges(g: Guild, p: Player, before: Player['stats'], who: str
 const BASE_MODS = { work: 1, build: 1, milestone: 1, project: 1, heist: 1, heistLoot: 1, jackpot: 1, stock: 1, drops: 1, bosses: 1, bossHp: 1, rally: 1, daily: 1 };
 export type Mods = typeof BASE_MODS;
 export const MUTATORS: { emoji: string; name: string; effect: string; mods: Partial<Mods> }[] = [
-  { emoji: '🐂', name: 'Bull Market', effect: '$MEME swings twice as hard', mods: { stock: 2 } },
+  { emoji: '🐂', name: 'Bull Market', effect: '$MEME grows twice as fast', mods: { stock: 2 } },
   { emoji: '🪧', name: 'General Strike', effect: 'Work pays half, buildings earn ×1.5', mods: { work: 0.5, build: 1.5 } },
   { emoji: '💪', name: 'Hustle Culture', effect: 'Work pays ×3, buildings earn ×0.75', mods: { work: 3, build: 0.75 } },
   { emoji: '⛏️', name: 'Gold Rush', effect: 'building bonuses every 15 instead of 25', mods: { milestone: 0.6 } },
@@ -287,6 +305,8 @@ export const rankName = (lifetime: number) =>
   RANKS[Math.min(RANKS.length - 1, Math.floor(Math.log10(Math.max(1, lifetime)) / 2.5))];
 
 export const eraGoal = (era: number) => 1_000_000 * 100 ** (era - 1);
+/** Everything the guild has earned this season: the eras already filled plus this one's progress. */
+const seasonEarned = (g: Guild) => (eraGoal(g.era) - eraGoal(1)) / 99 + g.progress;
 /** Seasons bank ⭐ for getting within one era of the guild record, and more for each era past it. */
 export const starFloor = (g: Guild) => Math.max(STAR_ERA, g.record - 1);
 export const starsFor = (g: Guild) => (g.era < starFloor(g) ? 0 : STARS_PER_ERA * (g.era - starFloor(g) + 1));
@@ -315,6 +335,7 @@ export function workPower(g: Guild, p: Player, now: number) {
   return (3 * power + 0.5 * Math.sqrt(power) * p.rate) * multiplier(g, now) * mods(g).work;
 }
 
+const freshStock = () => ({ price: STOCK_BASE, tick: 0, history: [] });
 const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 
 export function newGuild(now: number): Guild {
@@ -322,7 +343,7 @@ export function newGuild(now: number): Guild {
     era: 1, progress: 0, stars: 0, record: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, lifetime: 0, pot: 0,
     drop: 0, dropBy: '', dropClaims: [], nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '', mutators: [],
-    seed: Math.floor(Math.random() * 2 ** 32), stock: { price: STOCK_BASE, tick: 0, history: [] },
+    seed: Math.floor(Math.random() * 2 ** 32), stock: freshStock(), dividends: 0,
     feed: { token: '', id: '', at: 0, lines: [] },
   };
 }
@@ -331,7 +352,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, buyAmount: 1, stats: {}, base: {},
+    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, dividends: g.dividends, buyAmount: 1, stats: {}, base: {},
   };
 }
 
@@ -368,7 +389,7 @@ export function tick(g: Guild, now: number) {
   g.lastTick = now;
 }
 
-/** Credit a player's passive income since they last settled. Call after `tick`. */
+/** Credit a player's passive income and dividends since they last settled. Call after `tick` and `tickStock`. */
 export function settle(g: Guild, p: Player) {
   if (p.season !== g.season) Object.assign(p, { season: g.season, earned: 0, base: { ...p.stats } });
   if (p.run !== g.ascensions) {
@@ -378,8 +399,10 @@ export function settle(g: Guild, p: Player) {
     p.coins += gain;
     p.earned += gain;
     p.lifetime += gain;
+    earn(g, p, (p.shares * (g.dividends - p.dividends) * dividendYield(g, p) * STOCK_TICK_MS) / 3_600_000);
   }
   p.idx = g.idx;
+  p.dividends = g.dividends;
 }
 
 /** Coins from an action (not passive income) count toward the era too. */
@@ -515,7 +538,7 @@ export function endSeason(g: Guild, now: number, podium: { id: string; score: nu
   const record = g.era > g.record;
   const season = g.season + 1;
   Object.assign(g, {
-    stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), boss: null, loot: {},
+    stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), stock: freshStock(), boss: null, loot: {},
     season, seasonEnds: nextSeasonEnd(now), mutators: rollMutators(g.seed, season),
   });
   const [first, ...rest] = podium;
@@ -615,31 +638,36 @@ function noise(seed: number, n: number) {
 }
 
 /**
- * Advance the $MEME price to `now`: a mean-reverting random walk with rare pumps and rug pulls.
- * Returns news when one of those just happened.
+ * Advance the $MEME price to `now`: a random walk that trends up with the guild's pace, with rare crashes.
+ * Moves never depend on the price, so there's no dip to time. Returns news when it just crashed.
  */
 export function tickStock(g: Guild, now: number): string | undefined {
   const { stock } = g;
   const target = Math.floor(now / STOCK_TICK_MS);
   if (!stock.tick) stock.tick = target - STOCK_HISTORY; // a new listing starts with a full chart
+  const pace = (g.rate * baseMultiplier(g) * STOCK_TICK_MS) / 1000 / Math.max(1, seasonEarned(g));
+  const growth = (STOCK_GROWTH + Math.min(STOCK_PACE_MAX, STOCK_PACE * pace)) * mods(g).stock;
   let news: string | undefined;
   for (let n = Math.max(stock.tick + 1, target - 500); n <= target; n++) {
     const u = noise(g.seed, 2 * n);
-    let move = 0.03 * Math.log(STOCK_BASE / stock.price) + 0.2 * (u + noise(g.seed, 2 * n + 1) - 1) * mods(g).stock;
-    if (u < 0.01) move += 0.5;
-    else if (u > 0.99) move -= 0.7;
-    const price = Math.min(5000, Math.max(5, stock.price * Math.exp(move)));
-    if (n === target && (u < 0.01 || u > 0.99)) {
-      const change = `${Math.round((price / stock.price - 1) * 100)}%`;
-      news = u < 0.01
-        ? `📈 **$MEME is pumping!** +${change} to ${price.toFixed(2)}. ${EMOJI.nfa}`
-        : `📉 **$MEME just got rug-pulled.** ${change} to ${price.toFixed(2)}. ${EMOJI.lost}`;
+    const crash = u < CRASH_CHANCE;
+    const move = crash ? -CRASH : growth + STOCK_NOISE * (u + noise(g.seed, 2 * n + 1) - 1);
+    const price = stock.price * Math.exp(move);
+    if (n === target && crash) {
+      news = `📉 **$MEME just crashed.** ${Math.round((price / stock.price - 1) * 100)}% to ${price.toFixed(2)}. ${EMOJI.lost}`;
     }
     stock.price = price;
     stock.history = [...stock.history, price].slice(-STOCK_HISTORY);
+    g.dividends += price;
   }
   stock.tick = target;
   return news;
+}
+
+/** Hourly dividend rate on a player's bag: it rises with how many hours of their building income the bag is worth. */
+export function dividendYield(g: Guild, p: Player) {
+  const hours = (p.shares * g.stock.price) / Math.max(1, p.rate * baseMultiplier(g) * 3600);
+  return DIVIDEND_MIN + (DIVIDEND_MAX - DIVIDEND_MIN) * Math.min(1, hours / DEEP_HOURS);
 }
 
 /** Buy $MEME with a share of your coins, or sell a share of your bag. */
