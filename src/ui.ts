@@ -1,7 +1,7 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  AFFIXES, BADGES, DEEP_HOURS, DIVIDEND_MAX, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, dividendYield, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
-  heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, toolCost, toolName, workPower,
+  AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, stockQuote, toolCost, toolName, workPower, YEAR_HOURS,
 } from './game.ts';
 import type { BadgeKey, Guild, Player } from './game.ts';
 
@@ -89,7 +89,7 @@ function home({ g, p, userId, now }: Panel) {
     text(
       `**Your workshop** — ${rankName(p.lifetime)}\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
-      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${g.stock.price.toFixed(2)}\n` +
+      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${fmt(stockQuote(g).price)}\n` +
       `-# 🏅 ${badgeTiers(p)} badges (+${Math.round(badgeTiers(p) * BADGE_BONUS * 100)}% production) · next: ${badge(nextBadge(p))}`,
     ),
     section(
@@ -163,17 +163,19 @@ function stonks({ g, p }: Panel) {
   const low = Math.min(...history);
   const span = Math.max(...history) - low || 1;
   const chart = history.map((h) => '▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(((h - low) / span) * 8))]).join('');
+  const quote = stockQuote(g);
   const bag = p.shares * price;
   const change = (now: number, then: number) => `${now >= then ? '+' : '−'}${Math.abs((now / then - 1) * 100).toFixed(1)}%`;
   return [
     text(
-      `**📈 $MEME** — **${price.toFixed(2)}** (${change(price, previous)})\n\`${chart}\`\n` +
-      `-# Last ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000} hours. The price moves every ${STOCK_TICK_MS / 60_000} minutes and climbs faster when the guild does; crashes happen. Not financial advice.`,
+      `**📈 $MEME** — **${fmt(quote.price)}** (${change(price, previous)})\n\`${chart}\`\n` +
+      `Market cap **${fmt(quote.cap)}** · EPS **${fmt(quote.eps)}** · P/E **${quote.pe.toFixed(1)}** · Dividend yield **${(quote.yield * 100).toFixed(1)}%**\n` +
+      `-# Last ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000} hours. You're buying the guild itself: its earnings drive the price, which moves every ${STOCK_TICK_MS / 60_000} minutes. A fiscal year lasts ${YEAR_HOURS} hours. Not financial advice.`,
     ),
     text(
       `Wallet 🪙 **${fmt(p.coins)}** · Bag 🪙 **${fmt(bag)}**` +
       (p.invested >= 1 ? ` (${change(bag, p.invested)} on ${fmt(p.invested)} invested)` : '') +
-      `\n-# 💵 Dividends: +${fmt(bag * dividendYield(g, p))}/h (${(dividendYield(g, p) * 100).toFixed(1)}%). They count as earnings, and the rate climbs to ${DIVIDEND_MAX * 100}% once your bag is worth ${DEEP_HOURS} hours of your buildings' income.`,
+      `\n-# 💵 Dividends: +${fmt((bag * quote.yield) / YEAR_HOURS)}/h, and they count as earnings.`,
     ),
     row(
       button('act:stonk:buy:25', 'Buy 25%', Style.Success, p.coins < 4),

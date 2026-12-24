@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  autoBuy, buyGen, daily, dividendYield, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
+  autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
 } from '../src/game.ts';
+import type { Guild, Player } from '../src/game.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
 
@@ -188,35 +189,54 @@ test('$MEME is deterministic, and trades convert at the current price', () => {
   assert.deepEqual([p.shares, p.invested], [0, 0]);
 });
 
-test('$MEME climbs faster when the guild is growing, and relists each season', () => {
-  const price = (rate: number) => {
-    const { g } = setup();
-    Object.assign(g, { seed: 1234, rate, progress: 1000 });
-    tickStock(g, 15 * 60_000 * 1000);
-    return g.stock.price;
-  };
-  assert.ok(price(0.01) > price(0));
-  assert.equal(price(1e6), price(1e9)); // capped
+test('$MEME follows guild earnings at a market-like valuation, splits, and relists each season', () => {
+  const day = 96 * 15 * 60_000;
   const { g } = setup();
-  g.stock.price = 900;
-  endSeason(g, 0, []);
-  assert.equal(g.stock.price, 100);
+  Object.assign(g, { seed: 1234, rate: 1 });
+  tickStock(g, 100 * day);
+  near(stockQuote(g).price, g.stock.price);
+  g.rate = 1e4;
+  tickStock(g, 101 * day);
+  const { price, eps, pe, cap, yield: dividend } = stockQuote(g);
+  near(price, eps * pe);
+  assert.ok(Math.abs(cap / pe / (1e4 * 7200) - 1) < 0.01); // earnings caught up with two hours of production
+  assert.ok(pe > 8 && pe < 50);
+  near(dividend, 0.4 / pe);
+  assert.ok(g.stock.split > 1 && price < 1000);
+  endSeason(g, 101 * day, []);
+  tickStock(g, 101 * day);
+  assert.ok(stockQuote(g).price > 50 && stockQuote(g).price < 200);
 });
 
-test('$MEME dividends count as earnings and pay more on a deeper bag', () => {
+test('$MEME reports one-off income slowly, and ignores the money printer', () => {
+  const after = (change: (g: Guild, p: Player) => void) => {
+    const { g, p } = setup();
+    Object.assign(g, { seed: 1234, rate: 10 });
+    tickStock(g, 15 * 60_000 * 1000);
+    change(g, p);
+    tickStock(g, 15 * 60_000 * 1001);
+    return g.stock.price;
+  };
+  const base = after(() => {});
+  const lump = after((g) => { g.unreported += 10 * 3600; }); // an hour of production at once
+  assert.ok(lump > base && lump < base * 1.01);
+  assert.equal(after((g) => { g.rallyUntil = Infinity; }), base);
+});
+
+test('$MEME dividends count as earnings once, but not as company earnings', () => {
   const { g, p } = setup();
-  Object.assign(p, { shares: 10, rate: 1 });
-  g.stock.price = 100; // the bag is worth well under a day of income
-  const shallow = dividendYield(g, p);
-  p.shares = 1000;
-  near(dividendYield(g, p), 0.01);
-  assert.ok(shallow < 0.01);
-  g.dividends += 4 * 100; // an hour of ticks at 100
+  p.shares = 10;
+  g.dividendIdx += 5;
   settle(g, p);
-  near(p.coins, 1000);
-  assert.deepEqual([p.earned, g.progress], [p.coins, p.coins]);
   settle(g, p);
-  near(p.coins, 1000); // paid once
+  assert.deepEqual([p.coins, p.earned, g.progress, g.unreported], [50, 50, 50, 0]);
+});
+
+test('$MEME saved before it had earnings relists at its old price', () => {
+  const { g } = setup();
+  Object.assign(g, { seed: 1234, rate: 1e9, stock: { price: 340, tick: 1000, history: [340] } });
+  tickStock(g, 15 * 60_000 * 1001);
+  assert.ok(Math.abs(g.stock.price / 340 - 1) < 0.2);
 });
 
 test('number formatting', () => {

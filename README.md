@@ -17,9 +17,10 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   grows with your streak.
 - **YOLO** a share of your coins on a double-or-nothing. Half of every loss feeds the guild jackpot,
   which any YOLO can hit; the biggest losers make the hall of shame.
-- Invest in **$MEME**, the guild's index fund: its price moves every 15 minutes, climbs faster when the
-  guild does, and crashes now and then. It pays dividends that count as earnings, up to 1% an hour once
-  your bag is worth a day of your buildings' income. It relists at 100 each season.
+- Invest in **$MEME**, stock in the guild itself. Its price is the guild's earnings times a market-like
+  P/E, so it grows at the pace of the game, crashes now and then, and splits 10-for-1 whenever a share
+  hits 1,000. A fiscal year lasts two hours and pays about a 1.8% dividend, which counts as earnings.
+  It relists at 100 each season.
 - Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail.
 - While people are playing, a **stimulus check** drops in the channel every few hours. For ten
   minutes every member except whoever triggered it can grab one, worth ten minutes of the whole
