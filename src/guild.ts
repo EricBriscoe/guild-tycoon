@@ -49,8 +49,8 @@ const UPDATE_MESSAGE = 7;
 /** What happened since a returning player last played. */
 function welcomeBack(g: Guild, p: Player, away: { coins: number; run: number; seen: number }, now: number) {
   if (!away.seen || now - away.seen < AWAY_MS) return;
-  if (p.run !== away.run) return `🏁 Season ${g.season} started while you were away. Fresh start, now with ×${fmt(STAR_BONUS ** g.stars)} production from ⭐.`;
-  return `💤 Welcome back! Since <t:${Math.floor(away.seen / 1000)}:R> your workshop earned ${fmt(p.coins - away.coins)} 🪙.`;
+  if (p.run !== away.run) return `🏁 Season ${g.season} started. ×${fmt(STAR_BONUS ** g.stars)} production from ⭐.`;
+  return `💤 +${fmt(p.coins - away.coins)} 🪙 since <t:${Math.floor(away.seen / 1000)}:R>.`;
 }
 
 /** One instance per Discord server; holds the whole guild's game state. */
@@ -117,7 +117,7 @@ export class GuildDO extends DurableObject<Env> {
       const mark = target && target !== userId ? this.load(target) : undefined;
       if (mark) settle(g, mark);
       result = target === userId
-        ? { notice: '🥷 You pat your own pockets. Nothing changes.' }
+        ? { notice: "🥷 You can't rob yourself." }
         : heist(g, p, mark, now, Math.random(), who, `<@${target}>`);
       if (mark) this.save(target!, mark);
     } else if (kind === 'act') {
@@ -217,7 +217,7 @@ export class GuildDO extends DurableObject<Env> {
   private eraNews(before: { era: number; ascensions: number }) {
     const g = this.g;
     return g.ascensions === before.ascensions && g.era > before.era
-      ? [`🎉 The guild has entered the **${eraName(g.era)}** (Era ${g.era})! All production doubled.` + (g.record && g.era > g.record ? ' 🏔️ **New guild record!**' : '')]
+      ? [`🎉 **${eraName(g.era)}** (Era ${g.era}): production doubled!` + (g.record && g.era > g.record ? ' 🏔️ **New guild record!**' : '')]
       : [];
   }
 

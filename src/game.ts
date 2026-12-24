@@ -116,8 +116,8 @@ export const MILESTONE = 25;
 
 export const PROJECTS = [
   { name: 'Guildhall', emoji: '🏛️', effect: '+25% production per level', cost: 2_000, growth: 8 },
-  { name: 'Forge', emoji: '🔨', effect: 'stronger Work swings for everyone', cost: 1_000, growth: 8 },
-  { name: 'Beacon', emoji: '🗼', effect: '+0.5× money printer strength per level', cost: 10_000, growth: 8 },
+  { name: 'Forge', emoji: '🔨', effect: 'stronger Work swings', cost: 1_000, growth: 8 },
+  { name: 'Beacon', emoji: '🗼', effect: '+0.5× money printer per level', cost: 10_000, growth: 8 },
 ];
 
 const ERAS = [
@@ -195,10 +195,10 @@ const BOSS_LOOT = 2;
 /** Each boss rolls one twist; the plain one changes nothing. */
 export const AFFIXES = [
   { tag: '', effect: '', dmg: 1, time: 1, loot: 1, crowd: 0, bounty: 0 },
-  { tag: '🛡️ Armored', effect: 'swings do half damage, but loot is ×3', dmg: 0.5, time: 1, loot: 3, crowd: 0, bounty: 0 },
-  { tag: '⏱️ Enraged', effect: 'escapes in 10 minutes, but loot is ×3', dmg: 1, time: 0.5, loot: 3, crowd: 0, bounty: 0 },
-  { tag: '🐉 Swarming', effect: 'every extra fighter makes everyone hit 50% harder', dmg: 1, time: 1, loot: 1, crowd: 0.5, bounty: 0 },
-  { tag: '💰 Bounty', effect: 'the finishing blow pays a bounty worth its full HP', dmg: 1, time: 1, loot: 1, crowd: 0, bounty: 1 },
+  { tag: '🛡️ Armored', effect: 'half damage, loot ×3', dmg: 0.5, time: 1, loot: 3, crowd: 0, bounty: 0 },
+  { tag: '⏱️ Enraged', effect: 'escapes in 10 minutes, loot ×3', dmg: 1, time: 0.5, loot: 3, crowd: 0, bounty: 0 },
+  { tag: '🐉 Swarming', effect: 'everyone hits 50% harder per extra fighter', dmg: 1, time: 1, loot: 1, crowd: 0.5, bounty: 0 },
+  { tag: '💰 Bounty', effect: 'the finishing blow pays its full HP', dmg: 1, time: 1, loot: 1, crowd: 0, bounty: 1 },
 ];
 const BOSSES = ['The Rug Puller', 'Paper-Hands Pete', 'The Margin Call', 'Gas Fee Goblin', 'The Bear Market', 'FUD Hydra', 'The Exit Scammer', 'Bag Holder Prime'];
 const WEEK_MS = 7 * DAY_MS;
@@ -266,7 +266,7 @@ export function newBadges(g: Guild, p: Player, before: Player['stats'], who: str
   const names = earned.map((key) => badgeName(key, badgeTier(key, p.stats[key])));
   const big = earned.filter((key) => badgeTier(key, p.stats[key]) >= 3).map((key) => badgeName(key, badgeTier(key, p.stats[key])));
   return {
-    notice: `🏅 New badge: **${names.join(', ')}** (+${BADGE_BONUS * 100 * earned.length}% production forever)`,
+    notice: `🏅 New badge: **${names.join(', ')}** (+${BADGE_BONUS * 100 * earned.length}% production)`,
     announce: big.length ? `🏅 ${who} earned **${big.join(', ')}**.` : undefined,
   };
 }
@@ -278,15 +278,15 @@ export const MUTATORS: { emoji: string; name: string; effect: string; mods: Part
   { emoji: '🐂', name: 'Bull Market', effect: '$MEME pays 1.5× dividends', mods: { stock: 1.5 } },
   { emoji: '🪧', name: 'General Strike', effect: 'Work pays half, buildings earn ×1.5', mods: { work: 0.5, build: 1.5 } },
   { emoji: '💪', name: 'Hustle Culture', effect: 'Work pays ×3, buildings earn ×0.75', mods: { work: 3, build: 0.75 } },
-  { emoji: '⛏️', name: 'Gold Rush', effect: 'building bonuses every 15 instead of 25', mods: { milestone: 0.6 } },
-  { emoji: '🚔', name: 'Crime Wave', effect: 'heists succeed 60% of the time and steal twice as much', mods: { heist: 1.5, heistLoot: 2 } },
-  { emoji: '🛡️', name: 'Neighborhood Watch', effect: 'heists succeed only 20% of the time', mods: { heist: 0.5 } },
-  { emoji: '🎰', name: 'Casino Week', effect: 'triple jackpot odds on every YOLO', mods: { jackpot: 3 } },
-  { emoji: '👹', name: 'Boss Rush', effect: 'bosses every 1–2 hours with half the HP', mods: { bosses: 1 / 3, bossHp: 0.5 } },
+  { emoji: '⛏️', name: 'Gold Rush', effect: 'buildings double every 15 instead of 25', mods: { milestone: 0.6 } },
+  { emoji: '🚔', name: 'Crime Wave', effect: 'heists succeed 60% of the time for double loot', mods: { heist: 1.5, heistLoot: 2 } },
+  { emoji: '🛡️', name: 'Neighborhood Watch', effect: 'heists succeed 20% of the time', mods: { heist: 0.5 } },
+  { emoji: '🎰', name: 'Casino Week', effect: 'jackpot odds ×3', mods: { jackpot: 3 } },
+  { emoji: '👹', name: 'Boss Rush', effect: 'bosses every 1–2 hours, half HP', mods: { bosses: 1 / 3, bossHp: 0.5 } },
   { emoji: '🚁', name: 'Helicopter Money', effect: 'stimulus checks three times as often', mods: { drops: 1 / 3 } },
-  { emoji: '🖨️', name: 'Brrr Week', effect: 'the money printer runs twice as long and recharges twice as fast', mods: { rally: 2 } },
+  { emoji: '🖨️', name: 'Brrr Week', effect: 'money printer runs twice as long, recharges twice as fast', mods: { rally: 2 } },
   { emoji: '🎁', name: 'Holiday Spirit', effect: 'daily bonus ×3', mods: { daily: 3 } },
-  { emoji: '🏗️', name: 'Construction Boom', effect: 'guild projects cost half', mods: { project: 0.5 } },
+  { emoji: '🏗️', name: 'Construction Boom', effect: 'projects cost half', mods: { project: 0.5 } },
 ];
 
 export function mods(g: Guild): Mods {
@@ -427,7 +427,7 @@ function earn(g: Guild, p: Player, amount: number) {
 }
 
 export function work(g: Guild, p: Player, now: number, roll: number): Result {
-  if (now - p.lastWork < WORK_COOLDOWN_MS) return { notice: '⏳ Catch your breath — one swing per second.' };
+  if (now - p.lastWork < WORK_COOLDOWN_MS) return { notice: '⏳ One swing per second.' };
   const rest = g.boss ? 1 : Math.min(now - p.lastWork, WORK_BANK_MS) / WORK_REST_MS;
   p.lastWork = now;
   count(p, 'work');
@@ -443,7 +443,7 @@ export function work(g: Guild, p: Player, now: number, roll: number): Result {
 
 export function buyTool(p: Player): Result {
   const cost = toolCost(p.tool);
-  if (p.coins < cost) return { notice: `❌ You need ${fmt(cost)} 🪙 for that.` };
+  if (p.coins < cost) return { notice: `❌ You need ${fmt(cost)} 🪙.` };
   p.coins -= cost;
   p.tool++;
   return { notice: `🧰 Upgraded to **${toolName(p.tool)}**.` };
@@ -454,7 +454,7 @@ export function buyGen(g: Guild, p: Player, k: number, amount: number | 'max'): 
   if (!gen) return { notice: '❌ Unknown building.' };
   const n = amount === 'max' ? maxAffordable(k, p.gens[k], p.coins) : amount;
   const cost = genCost(k, p.gens[k], n);
-  if (n < 1 || p.coins < cost) return { notice: `❌ You can't afford that ${gen.name} yet.` };
+  if (n < 1 || p.coins < cost) return { notice: `❌ You can't afford that ${gen.name}.` };
   p.coins -= cost;
   p.gens[k] += n;
   count(p, 'buildings', n);
@@ -484,7 +484,7 @@ export function autoBuy(g: Guild, p: Player): Result {
     if (best < 0) break;
     buyGen(g, p, best, 1);
   }
-  if (!bought) return { notice: "❌ You can't afford any building yet." };
+  if (!bought) return { notice: "❌ You can't afford any building." };
   return { notice: `⚡ Bought **${bought}** building${bought === 1 ? '' : 's'} for ${fmt(start - p.coins)} 🪙.` };
 }
 
@@ -502,7 +502,7 @@ export function fund(g: Guild, p: Player, i: number, who: string): Result {
   project.funded = 0;
   return {
     notice,
-    announce: `${PROJECTS[i].emoji} ${who} finished funding the guild **${PROJECTS[i].name}** — now level ${project.level} (${PROJECTS[i].effect}).`,
+    announce: `${PROJECTS[i].emoji} ${who} upgraded the **${PROJECTS[i].name}** to level ${project.level} (${PROJECTS[i].effect}).`,
   };
 }
 
@@ -517,7 +517,7 @@ export function dailyAmount(g: Guild, p: Player, now: number) {
 
 export function daily(g: Guild, p: Player, now: number): Result {
   const day = Math.floor(now / DAY_MS);
-  if (p.dailyDay === day) return { notice: `🎁 Already claimed — next bonus <t:${(day + 1) * 86_400}:R>.` };
+  if (p.dailyDay === day) return { notice: `🎁 Next bonus <t:${(day + 1) * 86_400}:R>.` };
   p.streak = nextStreak(p, day);
   p.dailyDay = day;
   count(p, 'dailies');
@@ -527,14 +527,14 @@ export function daily(g: Guild, p: Player, now: number): Result {
 }
 
 export function rally(g: Guild, p: Player, now: number, who: string): Result {
-  if (now < g.rallyReadyAt) return { notice: `🖨️ The money printer is cooling down — ready again <t:${Math.ceil(g.rallyReadyAt / 1000)}:R>.` };
+  if (now < g.rallyReadyAt) return { notice: `🖨️ The money printer is cooling down, ready <t:${Math.ceil(g.rallyReadyAt / 1000)}:R>.` };
   const { rally } = mods(g);
   count(p, 'printers');
   g.rallyUntil = now + RALLY_MS * rally;
   g.rallyReadyAt = now + RALLY_COOLDOWN_MS / rally;
   return {
     notice: '🖨️ Money printer go brrr.',
-    announce: `${EMOJI.jpow} ${who} fired up the money printer! **×${rallyMult(g)} production** for everyone, ending <t:${Math.ceil(g.rallyUntil / 1000)}:R>. Use \`/tycoon\` to cash in.`,
+    announce: `${EMOJI.jpow} ${who} fired up the money printer: **×${rallyMult(g)} production**, ends <t:${Math.ceil(g.rallyUntil / 1000)}:R>.`,
   };
 }
 
@@ -556,9 +556,9 @@ export function endSeason(g: Guild, now: number, podium: { id: string; score: nu
   if (first) g.champion = first.id;
   return `🏁 **Season ${season - 1} is over!** ` +
     (first ? `🏆 <@${first.id}> is the ${contest(season - 1).emoji} ${contest(season - 1).title} champion with ${contestScore(season - 1, first.score)}` + rest.map((r, i) => `, ${['🥈', '🥉'][i]} <@${r.id}>`).join('') + '. ' : '') +
-    (record ? `New guild record: Era ${g.record}! ` : '') + (stars ? `The guild banked +${stars} ⭐. ` : '') +
-    `**Season ${g.season}** starts now: everyone is back to zero, ends <t:${g.seasonEnds / 1000}:R>.\n` +
-    `The crown goes to the ${contest(season).emoji} **${contest(season).title}**: most ${contest(season).goal}. This week: ${mutatorList(g)}`;
+    (record ? `New guild record: Era ${g.record}! ` : '') + (stars ? `+${stars} ⭐. ` : '') +
+    `**Season ${g.season}** starts from zero, ends <t:${g.seasonEnds / 1000}:R>.\n` +
+    `${contest(season).emoji} **${contest(season).title}** week: most ${contest(season).goal} wins. ${mutatorList(g)}`;
 }
 
 export const mutatorList = (g: Guild) => g.mutators.map((i) => `${MUTATORS[i].emoji} **${MUTATORS[i].name}** (${MUTATORS[i].effect})`).join(' · ');
@@ -573,13 +573,13 @@ export function rollDrop(g: Guild, userId: string, now: number, roll: number): s
   if (g.nextDrop === 0 || due) g.nextDrop = now + (DROP_MIN_MS + roll * DROP_SPREAD_MS) * mods(g).drops;
   if (!due) return;
   Object.assign(g, { drop: now, dropBy: userId, dropClaims: [] });
-  return `${EMOJI.jpow} **Stimulus check!** <@${userId}>'s hustle caught the Fed's eye. Everyone else can grab one until <t:${Math.ceil((now + DROP_OPEN_MS) / 1000)}:t>.`;
+  return `${EMOJI.jpow} **Stimulus check!** Everyone but <@${userId}> can grab one until <t:${Math.ceil((now + DROP_OPEN_MS) / 1000)}:t>.`;
 }
 
 /** Everyone but whoever triggered a stimulus check can grab it once while it's open, for ten minutes of the whole guild's production. */
 export function claimDrop(g: Guild, p: Player, id: number, userId: string, now: number): Result & { claimed: boolean } {
-  if (!id || g.drop !== id || now >= id + DROP_OPEN_MS) return { claimed: false, notice: '💸 Too slow — that check expired.' };
-  if (g.dropBy === userId) return { claimed: false, notice: "💸 Not yours — your hustle attracted it, but it's for the rest of the guild." };
+  if (!id || g.drop !== id || now >= id + DROP_OPEN_MS) return { claimed: false, notice: '💸 That check expired.' };
+  if (g.dropBy === userId) return { claimed: false, notice: "💸 You triggered this one, so it's for everyone else." };
   if (g.dropClaims.includes(userId)) return { claimed: false, notice: '💸 You already cashed this one.' };
   g.dropClaims.push(userId);
   count(p, 'checks');
@@ -599,8 +599,8 @@ export function rollBoss(g: Guild, now: number, roll: number): string | undefine
   const affix = Math.floor(roll * 1e3) % AFFIXES.length;
   const { tag, effect, time } = AFFIXES[affix];
   g.boss = { name, affix, hp, maxHp: hp, until: now + BOSS_MS * time, dmg: {} };
-  return `👹 **${name}** is attacking the guild!${tag && ` It's **${tag}**: ${effect}.`} **${fmt(hp)} HP**, escapes <t:${Math.ceil(g.boss.until / 1000)}:R>. ` +
-    `Every **Work** swing in \`/tycoon\` hits it. Beat it together and everyone who fought gets ${BOSS_LOOT * AFFIXES[affix].loot}× their damage back as loot.`;
+  return `👹 **${name}** is attacking!${tag && ` **${tag}**: ${effect}.`} **${fmt(hp)} HP**, escapes <t:${Math.ceil(g.boss.until / 1000)}:R>. ` +
+    `**Work** hits it. Beat it and every fighter gets ${BOSS_LOOT * AFFIXES[affix].loot}× their damage as loot.`;
 }
 
 /** Work swings damage the boss; returns news when it goes down. */
@@ -619,8 +619,8 @@ export function hitBoss(g: Guild, userId: string, amount: number, now: number): 
   for (const [id, dmg] of ranked) g.loot[id] = (g.loot[id] ?? 0) + loot * dmg;
   g.loot[userId] += affix.bounty * b.maxHp;
   const [mvp, mvpDmg] = ranked[0];
-  return `⚔️ **${b.name}** is down! ${ranked.length} fighter${ranked.length > 1 ? 's' : ''} split **${fmt(loot * b.maxHp)} 🪙**. MVP <@${mvp}> with ${Math.round((100 * mvpDmg) / b.maxHp)}% of the damage.` +
-    (affix.bounty ? ` <@${userId}> landed the finishing blow for a **${fmt(affix.bounty * b.maxHp)} 🪙** bounty.` : '');
+  return `⚔️ **${b.name}** is down! ${ranked.length} fighter${ranked.length > 1 ? 's' : ''} split **${fmt(loot * b.maxHp)} 🪙**. MVP <@${mvp}> (${Math.round((100 * mvpDmg) / b.maxHp)}%).` +
+    (affix.bounty ? ` <@${userId}> landed the finishing blow: **+${fmt(affix.bounty * b.maxHp)} 🪙**.` : '');
 }
 
 /** A boss that outlasts its timer escapes. */
@@ -637,7 +637,7 @@ export function collectLoot(g: Guild, p: Player, userId: string): string | undef
   delete g.loot[userId];
   count(p, 'bosses');
   earn(g, p, amount);
-  return `⚔️ Boss loot collected: **+${fmt(amount)} 🪙**`;
+  return `⚔️ Boss loot: **+${fmt(amount)} 🪙**`;
 }
 
 /** Deterministic uniform [0, 1) noise, so price history never has to be stored or ticked in the background. */
@@ -648,7 +648,7 @@ function noise(seed: number, n: number) {
   return ((x ^ (x >>> 16)) >>> 0) / 2 ** 32;
 }
 
-/** Advance $MEME to `now`, one quarter per tick. Returns news when it splits or just crashed. */
+/** Advance $MEME to `now`. Returns news when it splits or just crashed. */
 export function tickStock(g: Guild, now: number): string | undefined {
   const { stock } = g;
   const target = Math.floor(now / STOCK_TICK_MS);
@@ -675,7 +675,7 @@ export function tickStock(g: Guild, now: number): string | undefined {
     if (n === target && crash) news = `📉 **$MEME just crashed** to ${fmt(stockQuote(g).price)}. ${EMOJI.lost}`;
   }
   stock.tick = target;
-  if (stock.split > split) news = `✂️ **$MEME split ${fmt(stock.split / split)}-for-1!** Shares now trade at ${fmt(stockQuote(g).price)}. ${EMOJI.nfa}`;
+  if (stock.split > split) news = `✂️ **$MEME split ${fmt(stock.split / split)}-for-1**, now ${fmt(stockQuote(g).price)}.`;
   return news;
 }
 
@@ -711,7 +711,7 @@ export function trade(g: Guild, p: Player, side: string, percent: number): Resul
 export function yolo(g: Guild, p: Player, size: string, now: number, roll: number, jackpotRoll: number, who: string): Result {
   const { fraction, jackpot } = YOLO_BETS[size] ?? YOLO_BETS['10'];
   const odds = jackpot * mods(g).jackpot;
-  if (now - p.lastYolo < YOLO_COOLDOWN_MS) return { notice: `🎲 The dealer is shuffling — try again <t:${Math.ceil((p.lastYolo + YOLO_COOLDOWN_MS) / 1000)}:R>.` };
+  if (now - p.lastYolo < YOLO_COOLDOWN_MS) return { notice: `🎲 The dealer is shuffling, ready <t:${Math.ceil((p.lastYolo + YOLO_COOLDOWN_MS) / 1000)}:R>.` };
   const bet = p.coins * fraction;
   if (bet < 1) return { notice: "🎲 You're too broke to gamble." };
   p.lastYolo = now;
@@ -751,7 +751,7 @@ export const heistChance = (g: Guild) => HEIST_CHANCE * mods(g).heist;
 
 /** Rob another player: a win takes a tenth of their coins, getting caught pays them bail. */
 export function heist(g: Guild, p: Player, target: Player | undefined, now: number, roll: number, who: string, victim: string): Result {
-  if (now < p.heistReadyAt) return { notice: `🥷 You're laying low — next heist <t:${Math.ceil(p.heistReadyAt / 1000)}:R>.` };
+  if (now < p.heistReadyAt) return { notice: `🥷 You're laying low, next heist <t:${Math.ceil(p.heistReadyAt / 1000)}:R>.` };
   if (!target || target.run !== g.ascensions || target.coins < 100) return { notice: `🥷 ${victim} has nothing worth stealing.` };
   if (now < target.shieldUntil) return { notice: `🚨 ${victim} is on high alert until <t:${Math.ceil(target.shieldUntil / 1000)}:t>.` };
   p.heistReadyAt = now + HEIST_COOLDOWN_MS;
@@ -763,14 +763,14 @@ export function heist(g: Guild, p: Player, target: Player | undefined, now: numb
     target.shieldUntil = now + HEIST_SHIELD_MS;
     count(p, 'heists');
     p.coins += loot;
-    return { notice: `🥷 Clean getaway: +${fmt(loot)} 🪙`, announce: `🥷 ${who} robbed ${victim} for **${fmt(loot)} 🪙** and got away with it.` };
+    return { notice: `🥷 Clean getaway: +${fmt(loot)} 🪙`, announce: `🥷 ${who} robbed ${victim} for **${fmt(loot)} 🪙**.` };
   }
   // At least ten minutes of income, so spending down to zero first doesn't make heists free.
   const bail = Math.min(p.coins, Math.max(p.coins / 10, p.rate * baseMultiplier(g) * 600));
   p.coins -= bail;
   target.coins += bail;
   count(p, 'busts');
-  return { notice: `🚨 Busted! You paid ${fmt(bail)} 🪙 bail.`, announce: `🚨 ${who} got caught robbing ${victim} and paid them ${fmt(bail)} 🪙 in bail. ${EMOJI.huh}` };
+  return { notice: `🚨 Busted! You paid ${fmt(bail)} 🪙 bail.`, announce: `🚨 ${who} got caught robbing ${victim} and paid ${fmt(bail)} 🪙 bail. ${EMOJI.huh}` };
 }
 
 const SUFFIXES = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];

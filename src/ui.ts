@@ -46,7 +46,7 @@ function header({ g, now }: Panel) {
   const goal = eraGoal(g.era);
   const perSec = g.rate * multiplier(g, now);
   const eta = perSec > 0 ? ` · next era in ~${duration((goal - g.progress) / perSec)}` : '';
-  const rallyLine = rallyActive(g, now) ? ` · 🖨️ Printer ×${rallyMult(g)} until <t:${Math.ceil(g.rallyUntil / 1000)}:R>` : '';
+  const rallyLine = rallyActive(g, now) ? ` · 🖨️ Printer ×${rallyMult(g)} ends <t:${Math.ceil(g.rallyUntil / 1000)}:R>` : '';
   return text(
     `## 🏰 Guild Tycoon — ${eraName(g.era)}\n` +
     `Era ${g.era} ${bar(g.progress / goal)} ${fmt(g.progress)} / ${fmt(goal)} 🪙\n` +
@@ -59,7 +59,7 @@ const BADGE_KEYS = Object.keys(BADGES) as BadgeKey[];
 const crown = (g: Guild) => `${contest(g.season).emoji} ${contest(g.season).title}: most ${contest(g.season).goal}`;
 
 const badge = ({ key, tier, need, have }: ReturnType<typeof nextBadge>) =>
-  `${badgeName(key, tier)} at ${fmt(need)} ${BADGES[key].counts} (${fmt(have)}/${fmt(need)})`;
+  `${badgeName(key, tier)} (${fmt(have)}/${fmt(need)} ${BADGES[key].counts})`;
 
 /** A badge this player hasn't started, so they try something new; otherwise the tier they're closest to. */
 function nextBadge(p: Player) {
@@ -80,20 +80,19 @@ function home({ g, p, userId, now }: Panel) {
     ...(boss ? [text(
       `👹 **${boss.name}** ${AFFIXES[boss.affix].tag} ${bar(boss.hp / boss.maxHp, 12)} ${fmt(boss.hp)} HP · escapes <t:${Math.ceil(boss.until / 1000)}:R>\n` +
       (AFFIXES[boss.affix].effect && `-# ${AFFIXES[boss.affix].effect}\n`) +
-      `-# Every Work swing hits it · your damage ${fmt(boss.dmg[userId] ?? 0)} · ${Object.keys(boss.dmg).length} fighting`,
+      `-# Your damage ${fmt(boss.dmg[userId] ?? 0)} · ${Object.keys(boss.dmg).length} fighting`,
     )] : []),
     ...(p.lifetime ? [] : [text(
-      '👋 **Welcome!** Grab your **daily bonus**, spend it under **Build**, and hit **Work** for more. ' +
-      'Everything the server earns pushes the era bar — each new era doubles everyone\'s income.',
+      '👋 **Welcome!** Claim your **daily bonus**, spend it in **Build**, and **Work** for more. Each era doubles everyone\'s income.',
     )]),
     text(
-      `**Your workshop** — ${rankName(p.lifetime)}\n` +
+      `**${rankName(p.lifetime)}**\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
-      `-# 🎰 Guild jackpot: ${fmt(g.pot)} 🪙 — every YOLO has a shot at it · 📈 $MEME ${fmt(stockQuote(g).price)}\n` +
-      `-# 🏅 ${badgeTiers(p)} badges (+${Math.round(badgeTiers(p) * BADGE_BONUS * 100)}% production) · next: ${badge(nextBadge(p))}`,
+      `-# 🎰 Jackpot ${fmt(g.pot)} 🪙 · 📈 $MEME ${fmt(stockQuote(g).price)}\n` +
+      `-# 🏅 ${badgeTiers(p)} (+${Math.round(badgeTiers(p) * BADGE_BONUS * 100)}% production) · next: ${badge(nextBadge(p))}`,
     ),
     section(
-      `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)} — stronger swings`,
+      `🧰 **${toolName(p.tool)}** (Lv ${p.tool})\n-# Next: ${toolName(p.tool + 1)}`,
       button('act:tool', `Upgrade · ${fmt(cost)}`, Style.Secondary, p.coins < cost),
     ),
     row(
@@ -115,14 +114,14 @@ function build({ g, p, now }: Panel) {
   const mult = multiplier(g, now);
   const every = milestone(g);
   return [
-    text(`**Build** · 🪙 **${fmt(p.coins)}** · +${fmt(p.rate * mult)}/s\n-# Every ${every} of a building doubles its output.`),
+    text(`**Build** · 🪙 **${fmt(p.coins)}** · +${fmt(p.rate * mult)}/s`),
     // Show the eight highest buildings in reach; Buy best still covers the ones scrolled off.
     ...GENERATORS.map((gen, k) => ({ gen, k })).filter(({ k }) => k <= p.gens.findLastIndex((n) => n > 0) + 2).slice(-8).map(({ gen, k }) => {
       const owned = p.gens[k];
       const n = amount === 'max' ? Math.max(1, maxAffordable(k, owned, p.coins)) : amount;
       const cost = genCost(k, owned, n);
       return section(
-        `${gen.emoji} **${gen.name}** ×${owned}\n-# +${fmt(genOutput(g, k, owned) * mult)}/s each · next bonus at ${(Math.floor(owned / every) + 1) * every}`,
+        `${gen.emoji} **${gen.name}** ×${owned}\n-# +${fmt(genOutput(g, k, owned) * mult)}/s each · ×2 at ${(Math.floor(owned / every) + 1) * every}`,
         button(`act:buy:${k}:${amount}`, `Buy ${n} · ${fmt(cost)}`, Style.Secondary, p.coins < cost),
       );
     }),
@@ -136,7 +135,7 @@ function build({ g, p, now }: Panel) {
 function guild({ g, p, members }: Panel) {
   const stars = starsFor(g);
   return [
-    text(`**Guild projects** · your 🪙 **${fmt(p.coins)}**\n-# Shared by everyone. Donations fill the bar; projects reset each season.`),
+    text(`**Guild projects** · 🪙 **${fmt(p.coins)}**`),
     ...PROJECTS.map((project, i) => {
       const { level, funded } = g.projects[i];
       const cost = projectCost(g, i, level);
@@ -148,10 +147,9 @@ function guild({ g, p, members }: Panel) {
     }),
     separator,
     text(
-      `🏁 **Season ${g.season}** ends <t:${g.seasonEnds / 1000}:R>. This week's crown, and the 🏆 Tycoon Champion role, goes to the ${crown(g)}. Then everyone restarts at Era 1. ` +
-      (g.record ? `🏔️ The guild record is Era ${g.record}. ` : '') + `Reaching Era ${starFloor(g)} banks ⭐ (×${STAR_BONUS} production each, forever), more for each era past it: ` +
-      (stars ? `**+${stars} ⭐** if the season ended now.` : `none yet.`) +
-      `\n**This week:** ${mutatorList(g)}`,
+      `**Season ${g.season}** · ${crown(g)} wins the 🏆 Tycoon Champion role\n` +
+      `⭐ from Era ${starFloor(g)} up, each ×${STAR_BONUS} production forever: **+${stars}** so far\n` +
+      `${mutatorList(g)}\n-# Coins, buildings and projects reset each season.`,
     ),
     text(`-# 👥 ${members} member${members === 1 ? "" : "s"} · 🏁 ${g.season - 1} season${g.season === 2 ? '' : 's'} played · 🪙 ${fmt(g.lifetime)} earned all-time`),
   ];
@@ -168,14 +166,13 @@ function stonks({ g, p }: Panel) {
   const change = (now: number, then: number) => `${now >= then ? '+' : '−'}${Math.abs((now / then - 1) * 100).toFixed(1)}%`;
   return [
     text(
-      `**📈 $MEME** — **${fmt(quote.price)}** (${change(price, previous)})\n\`${chart}\`\n` +
-      `Market cap **${fmt(quote.cap)}** · EPS **${fmt(quote.eps)}** · P/E **${quote.pe.toFixed(1)}** · Dividend yield **${(quote.yield * 100).toFixed(1)}%**\n` +
-      `-# Last ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000} hours. You're buying the guild itself: its earnings drive the price, which moves every ${STOCK_TICK_MS / 60_000} minutes. A fiscal year lasts ${YEAR_HOURS} hours. Not financial advice.`,
+      `**📈 $MEME** — **${fmt(quote.price)}** (${change(price, previous)})\n\`${chart}\` ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000}h\n` +
+      `Market cap **${fmt(quote.cap)}** · EPS **${fmt(quote.eps)}** · P/E **${quote.pe.toFixed(1)}** · Dividend yield **${(quote.yield * 100).toFixed(1)}%**`,
     ),
     text(
       `Wallet 🪙 **${fmt(p.coins)}** · Bag 🪙 **${fmt(bag)}**` +
-      (p.invested >= 1 ? ` (${change(bag, p.invested)} on ${fmt(p.invested)} invested)` : '') +
-      `\n-# 💵 Dividends: +${fmt((bag * quote.yield) / YEAR_HOURS)}/h, and they count as earnings.`,
+      (p.invested >= 1 ? ` (${change(bag, p.invested)})` : '') +
+      `\n-# 💵 +${fmt((bag * quote.yield) / YEAR_HOURS)}/h dividends`,
     ),
     row(
       button('act:stonk:buy:25', 'Buy 25%', Style.Success, p.coins < 4),
@@ -189,9 +186,9 @@ function stonks({ g, p }: Panel) {
 function heist({ g, p, now }: Panel) {
   return [
     text(
-      `**🥷 Heist** · your 🪙 **${fmt(p.coins)}**\n` +
-      `Pick a mark. ${Math.round(heistChance(g) * 100)}% of the time you take up to ${10 * mods(g).heistLoot}% of their coins; otherwise you pay them bail (a tenth of yours, or ten minutes of income).\n` +
-      `-# ${now < p.heistReadyAt ? `You're laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>.` : 'Everyone hears how it went.'}`,
+      `**🥷 Heist** · 🪙 **${fmt(p.coins)}**\n` +
+      `${Math.round(heistChance(g) * 100)}% chance to take up to ${10 * mods(g).heistLoot}% of their coins. Get caught and you pay them 10% of yours, or ten minutes of income if that's more.` +
+      (now < p.heistReadyAt ? `\n-# Laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>` : ''),
     ),
     row({ type: 5, custom_id: 'heist', placeholder: 'Pick your mark', disabled: now < p.heistReadyAt }),
   ];
@@ -202,7 +199,7 @@ const column = (cells: string[]) => cells.map((s) => `\`${s.padStart(Math.max(..
 const RANKS = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 
 export function leaderboard(g: Guild, top: TopRow[], mult: number) {
-  if (!top.length) return '*Nobody has played this season yet — be the first with `/tycoon`.*';
+  if (!top.length) return '*Nobody yet this season.*';
   const earnedOnly = contest(g.season).key === 'earned';
   const score = column(top.map((r) => String(r.score)));
   const earned = column(top.map((r) => fmt(r.earned)));
@@ -215,10 +212,10 @@ export function leaderboard(g: Guild, top: TopRow[], mult: number) {
 const VIEWS: Record<View, (panel: Panel) => object[]> = {
   home, build, guild, heist, stonks,
   top: ({ top, shame, g, p, now }) => [
-    text(`**Season ${g.season}: ${crown(g)}** — ends <t:${g.seasonEnds / 1000}:R>\n${leaderboard(g, top, multiplier(g, now))}`),
+    text(`**Season ${g.season}: ${crown(g)}**\n${leaderboard(g, top, multiplier(g, now))}`),
     separator,
     text(
-      `**🏅 Your badges** — each tier is +${BADGE_BONUS * 100}% production forever, and every badge has endless tiers\n` +
+      `**🏅 Your badges** · +${BADGE_BONUS * 100}% production per tier\n` +
       (BADGE_KEYS.filter((key) => badgeTier(key, p.stats[key])).map((key) => badgeName(key, badgeTier(key, p.stats[key]))).join(' · ') || '*None yet.*') +
       `\n-# Next: ${badge(nextBadge(p))}`,
     ),
