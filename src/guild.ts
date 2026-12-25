@@ -268,7 +268,7 @@ export class GuildDO extends DurableObject<Env> {
   private shame(): TopRow[] {
     return this.sql.exec<TopRow & Record<string, SqlStorageValue>>(
       `SELECT id, 0 AS score, json_extract(data, '$.yoloLost') AS earned, rate, 0 AS wins FROM players
-       WHERE json_extract(data, '$.yoloLost') >= 1 ORDER BY 2 DESC LIMIT 3`,
+       WHERE json_extract(data, '$.yoloLost') >= 1 ORDER BY json_extract(data, '$.yoloLost') DESC LIMIT 3`,
     ).toArray();
   }
 }
