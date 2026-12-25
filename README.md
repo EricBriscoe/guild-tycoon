@@ -18,7 +18,8 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
 - Buy **lottery** tickets. Every coin goes into the jackpot, and every four hours (00:00 UTC, 04:00…)
   one ticket takes it all; if nobody bought any, it rolls over. Prices follow the guild's income and
   each ticket you hold makes your next one 25% pricier, so nobody can simply buy the draw. A season's
-  last draw pays out in the new season. The biggest losers make the hall of shame.
+  last draw pays out in the new season. The season's biggest losers make the
+  hall of shame.
 - Invest in **$MEME**, stock in the guild itself. Its price is the guild's earnings times a market-like
   P/E, so it grows at the pace of the game, crashes now and then, and splits 10-for-1 whenever a share
   hits 1,000. A fiscal year lasts two hours and pays about a 1.8% dividend, which counts as earnings.

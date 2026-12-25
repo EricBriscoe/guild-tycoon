@@ -31,14 +31,16 @@ function setup() {
 const act = (guild: Guild, userId: string, customId: string, rest: Partial<GameRequest> = {}) =>
   JSON.stringify(guild.interact({ userId, customId, token: 't', ...rest }));
 
-test('the hall of shame ranks the three biggest losers, biggest first', () => {
+test("the hall of shame ranks this season's three biggest losers, biggest first", () => {
   const { open, edit } = setup();
   const guild = open();
   const losses = { small: 1e12, big: 5e18, middle: 3e15, tiny: 10, clean: 0 };
-  for (const [id, yoloLost] of Object.entries(losses)) {
+  for (const [id, lost] of Object.entries(losses)) {
     act(guild, id, 'nav:home');
-    edit('players', id, { yoloLost });
+    edit('players', id, { lost });
   }
+  act(guild, 'before', 'nav:home');
+  edit('players', 'before', { lost: 9e18, season: 0 }); // hasn't played since last season
   const shame = act(guild, 'clean', 'nav:top').split('Hall of shame')[1];
   assert.deepEqual([...shame.matchAll(/<@(\w+)>/g)].map((m) => m[1]), ['big', 'middle', 'small']);
 });
@@ -78,7 +80,26 @@ test("a season's last draw pays out in the new season", (t) => {
   assert.deepEqual([player('a').season, player('a').coins], [2, 7200]);
 });
 
-test('a guild saved in the YOLO days keeps its jackpot, badges, losses and coins', (t) => {
+test('the hall of shame starts empty each season, even with old losses still to collect', (t) => {
+  const { open, edit, player } = setup();
+  const end = Date.UTC(2026, 11, 21);
+  t.mock.timers.enable({ apis: ['Date'], now: end - 3_600_000 });
+  t.mock.method(Math, 'random', () => 0); // the first ticket holder wins
+  for (const id of ['a', 'b']) {
+    act(open(), id, 'nav:home');
+    edit('players', id, { coins: 1e6, lost: 5e5 });
+  }
+  edit('guild', 1, { seasonEnds: end });
+  for (const id of ['a', 'b']) act(open(), id, 'act:ticket:max');
+  assert.match(act(open(), 'b', 'nav:top'), /Hall of shame/);
+  t.mock.timers.setTime(end);
+  const panel = act(open(), 'b', 'nav:top');
+  assert.match(panel, /> 🎟️ \*\*Rekt\.\*\*\\n/);
+  assert.doesNotMatch(panel, /Hall of shame/);
+  assert.deepEqual([player('b').season, player('b').lost, player('b').stats.rekt], [2, 0, 1]);
+});
+
+test('a guild saved in the YOLO days keeps its jackpot, badges and coins, and starts the hall of shame afresh', (t) => {
   const { open, edit, player, db } = setup();
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 1) });
   act(open(), 'a', 'nav:home');
@@ -89,7 +110,7 @@ test('a guild saved in the YOLO days keeps its jackpot, badges, losses and coins
 
   const panel = act(open(), 'a', 'nav:top');
   assert.match(panel, /Degen II · 💀 Rekt II · 🎰 Jackpot Hunter I/);
-  assert.match(panel, /Hall of shame\*\* — most lost gambling\\n`110Qi` 🪙 <@a>/);
+  assert.doesNotMatch(panel, /Hall of shame/);
   assert.match(act(open(), 'a', 'nav:home'), /Jackpot 750 🪙/);
   const { coins, yoloLost, stats } = player('a');
   assert.deepEqual([coins, yoloLost, stats], [5e6, 1.1e20, old.stats]);

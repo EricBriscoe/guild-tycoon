@@ -16,7 +16,7 @@ export interface Panel {
   now: number;
   notice?: string;
   top: TopRow[];
-  /** Biggest all-time gambling losers. */
+  /** This season's biggest gambling losers. */
   shame: TopRow[];
   members: number;
 }
@@ -222,7 +222,7 @@ const VIEWS: Record<View, (panel: Panel) => object[]> = {
       (BADGE_KEYS.filter((key) => badgeTier(key, p.stats[key])).map((key) => badgeName(key, badgeTier(key, p.stats[key]))).join(' · ') || '*None yet.*') +
       `\n-# Next: ${badge(nextBadge(p))}`,
     ),
-    ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost gambling\n${column(shame.map((r) => fmt(r.earned))).map((lost, i) => `${lost} 🪙 <@${shame[i].id}>`).join('\n')}`)] : []),
+    ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost gambling this season\n${column(shame.map((r) => fmt(r.earned))).map((lost, i) => `${lost} 🪙 <@${shame[i].id}>`).join('\n')}`)] : []),
   ],
 };
 const NAV: [View, string][] = [['home', '🏠 Home'], ['build', '🏗️ Build'], ['stonks', '📈 Stonks'], ['guild', '🏰 Guild'], ['top', '🏆 Top']];

@@ -157,7 +157,7 @@ test('a draw picks one winner by tickets held and pays out on their next action'
   assert.match(collectDraws(g, a, 'a')!, /Rekt.*20 🪙/);
   assert.equal(collectDraws(g, a, 'a'), undefined);
   near(b.coins, 1000 - 76.25 + 196.25);
-  assert.deepEqual([a.coins, a.yoloLost, a.stats.rekt, b.yoloLost, b.stats.jackpots], [980, 20, 1, 0, 1]);
+  assert.deepEqual([a.coins, a.lost, a.stats.rekt, b.lost, b.stats.jackpots], [980, 20, 1, 0, 1]);
 
   buyTickets(g, a, 'a', 1);
   buyTickets(g, b, 'b', 1);

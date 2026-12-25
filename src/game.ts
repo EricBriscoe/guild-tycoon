@@ -79,8 +79,8 @@ export interface Player {
   dailyDay: number;
   streak: number;
   seen: number;
-  /** Coins lost gambling, ever: on losing lottery tickets, and on the YOLO bets that came before them. */
-  yoloLost: number;
+  /** Coins lost on lottery tickets this season; the hall of shame ranks by it. */
+  lost: number;
   heistReadyAt: number;
   shieldUntil: number;
   /** $MEME shares held, and the coins paid for them. */
@@ -364,7 +364,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
+    lost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
   };
 }
 
@@ -403,7 +403,7 @@ export function tick(g: Guild, now: number) {
 
 /** Credit a player's passive income and dividends since they last settled. Call after `tick` and `tickStock`. */
 export function settle(g: Guild, p: Player) {
-  if (p.season !== g.season) Object.assign(p, { season: g.season, earned: 0, base: { ...p.stats } });
+  if (p.season !== g.season) Object.assign(p, { season: g.season, earned: 0, lost: 0, base: { ...p.stats } });
   if (p.run !== g.ascensions) {
     Object.assign(p, { run: g.ascensions, coins: 0, gens: GENERATORS.map(() => 0), tool: 0, rate: 0, shares: 0, invested: 0 });
   } else {
@@ -558,7 +558,8 @@ export function endSeason(g: Guild, now: number, podium: { id: string; score: nu
     season, seasonEnds: nextSeasonEnd(now), mutators: rollMutators(g.seed, season),
   });
   g.pot = carryOver(g, g.pot);
-  for (const draw of Object.values(g.draws)) draw.won = carryOver(g, draw.won);
+  for (const draw of Object.values(g.draws)) Object.assign(draw, { won: carryOver(g, draw.won), lost: 0 });
+  for (const held of Object.values(g.tickets)) held.spent = 0; // old coins don't count toward the new hall of shame
   const [first, ...rest] = podium;
   if (first) g.champion = first.id;
   return `🏁 **Season ${season - 1} is over!** ` +
@@ -766,12 +767,12 @@ export function collectDraws(g: Guild, p: Player, userId: string): string | unde
   if (!draw) return;
   delete g.draws[userId];
   p.coins += draw.won;
-  p.yoloLost += draw.lost;
+  p.lost += draw.lost;
   count(p, 'jackpots', draw.wins);
   count(p, 'rekt', draw.losses);
   return [
     draw.wins && `🎰 **JACKPOT!** +${fmt(draw.won)} 🪙`,
-    draw.losses && `🎟️ **Rekt.** Your losing tickets cost ${fmt(draw.lost)} 🪙.`,
+    draw.losses && `🎟️ **Rekt.**${draw.lost ? ` Your losing tickets cost ${fmt(draw.lost)} 🪙.` : ''}`,
   ].filter(Boolean).join(' ');
 }
 

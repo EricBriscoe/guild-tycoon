@@ -186,8 +186,8 @@ export class GuildDO extends DurableObject<Env> {
     const { feed, ...g } = this.g;
     const players = this.sql.exec<{ data: string }>('SELECT data FROM players ORDER BY seen DESC').toArray()
       .map(({ data }) => {
-        const { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares, stats } = JSON.parse(data);
-        return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, yoloLost, shares, stats };
+        const { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, lost, shares, stats } = JSON.parse(data);
+        return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, lost, shares, stats };
       });
     return { g, players };
   }
@@ -269,8 +269,9 @@ export class GuildDO extends DurableObject<Env> {
 
   private shame(): TopRow[] {
     return this.sql.exec<TopRow & Record<string, SqlStorageValue>>(
-      `SELECT id, 0 AS score, json_extract(data, '$.yoloLost') AS earned, rate, 0 AS wins FROM players
-       WHERE json_extract(data, '$.yoloLost') >= 1 ORDER BY json_extract(data, '$.yoloLost') DESC LIMIT 3`,
+      `SELECT id, 0 AS score, json_extract(data, '$.lost') AS earned, rate, 0 AS wins FROM players
+       WHERE json_extract(data, '$.season') = ? AND json_extract(data, '$.lost') >= 1 ORDER BY json_extract(data, '$.lost') DESC LIMIT 3`,
+      this.g.season,
     ).toArray();
   }
 }
