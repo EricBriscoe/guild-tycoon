@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starsFor, tick, work, yolo, heist, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starsFor, tick, work, heist, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
 } from '../src/game.ts';
 import type { Guild, Player } from '../src/game.ts';
 
@@ -111,22 +111,83 @@ test('a long-idle guild catches up through many eras without hanging', () => {
   assert.ok(g.progress < eraGoal(g.era));
 });
 
-test('YOLO doubles or loses the bet, and losses feed the jackpot', () => {
-  const { g, p } = setup(1000);
-  yolo(g, p, '50', 100_000, 0, 1, 'x');
-  assert.equal(p.coins, 1500);
-  assert.match(yolo(g, p, 'all', 105_000, 0.99, 1, 'x').notice, /shuffling/);
-  yolo(g, p, 'all', 120_000, 0.99, 1, 'x');
-  assert.deepEqual([p.coins, g.pot, p.yoloLost], [0, 750, 1500]);
-  p.coins = 10;
-  const win = yolo(g, p, 'all', 140_000, 0, 0, 'x');
-  assert.equal(p.coins, 20 + 500); // jackpot is capped at 50× the bet
-  assert.equal(g.pot, 250);
-  assert.match(win.announce ?? '', /jackpot/);
+const HOUR = 3_600_000;
 
-  p.coins = 1e6;
-  assert.ok(yolo(g, p, 'all', 800_000, 0, 1, 'x').announce);
-  assert.equal(yolo(g, p, 'all', 820_000, 0, 1, 'x').announce, undefined); // too soon for another story
+test('lottery tickets get pricier with each one you hold, and every coin goes to the jackpot', () => {
+  const { g, p } = setup(1000);
+  drawLottery(g, HOUR, 0); // schedules the first draw
+  assert.equal(g.nextDraw, 4 * HOUR);
+  assert.match(buyTickets(g, p, 'a', 1).notice, /1 ticket\*\* for 20 🪙/);
+  buyTickets(g, p, 'a', 1);
+  assert.deepEqual([p.coins, g.pot, g.tickets.a, p.stats.yolos], [955, 45, { count: 2, spent: 45 }, 2]);
+  near(ticketCost(g, 2, 2), 20 * 1.25 ** 2 + 20 * 1.25 ** 3);
+
+  buyTickets(g, p, 'a', 'max');
+  assert.ok(p.coins >= 0 && p.coins < ticketCost(g, g.tickets.a.count, 1));
+  near(p.coins + g.pot, 1000);
+  assert.match(buyTickets(g, p, 'a', 1).notice, /too broke/);
+});
+
+test('ticket prices follow guild income, and a fortune only buys a few more tickets', () => {
+  const { g, p } = setup();
+  Object.assign(g, { rate: 1000, era: 5 });
+  near(ticketCost(g, 0, 1), 1000 * 2 ** 4 * 10); // ten seconds of the guild's income
+  const tickets = (coins: number) => {
+    p.coins = coins;
+    g.tickets = {};
+    buyTickets(g, p, 'a', 'max');
+    return g.tickets.a.count;
+  };
+  const hour = 1000 * 2 ** 4 * 3600;
+  assert.ok(tickets(1000 * hour) < 3 * tickets(hour));
+});
+
+test('a draw picks one winner by tickets held and pays out on their next action', () => {
+  const { g } = setup();
+  const [a, b] = [newPlayer(g), newPlayer(g)];
+  Object.assign(g, { pot: 100, nextDraw: 4 * HOUR });
+  a.coins = b.coins = 1000;
+  buyTickets(g, a, 'a', 1); // 20
+  for (let i = 0; i < 3; i++) buyTickets(g, b, 'b', 1); // 76.25
+  assert.equal(drawLottery(g, 4 * HOUR - 1, 0), undefined);
+  assert.match(drawLottery(g, 4 * HOUR, 0.25)!, /<@b> won the \*\*196 🪙\*\* jackpot with 3 of 4 tickets/);
+  assert.deepEqual([g.pot, g.tickets, g.nextDraw], [0, {}, 8 * HOUR]);
+
+  assert.match(collectDraws(g, b, 'b')!, /JACKPOT.*196/);
+  assert.match(collectDraws(g, a, 'a')!, /Rekt.*20 🪙/);
+  assert.equal(collectDraws(g, a, 'a'), undefined);
+  near(b.coins, 1000 - 76.25 + 196.25);
+  assert.deepEqual([a.coins, a.yoloLost, a.stats.rekt, b.yoloLost, b.stats.jackpots], [980, 20, 1, 0, 1]);
+
+  buyTickets(g, a, 'a', 1);
+  buyTickets(g, b, 'b', 1);
+  assert.match(drawLottery(g, 8 * HOUR, 0.49)!, /<@a> won/); // half the tickets, half the odds
+});
+
+test('a draw nobody entered rolls the jackpot over', () => {
+  const { g } = setup();
+  Object.assign(g, { pot: 500, nextDraw: 4 * HOUR });
+  assert.equal(drawLottery(g, 9 * HOUR, 0), undefined);
+  assert.deepEqual([g.pot, g.nextDraw], [500, 12 * HOUR]);
+});
+
+test('Casino Week draws every two hours', () => {
+  const { g } = setup();
+  g.mutators = [MUTATORS.findIndex((m) => m.name === 'Casino Week')];
+  drawLottery(g, HOUR, 0);
+  assert.equal(g.nextDraw, 2 * HOUR);
+});
+
+test("the jackpot, tickets and unclaimed winnings carry into a new season, cut to its prices", () => {
+  const { g, p } = setup(1e15);
+  Object.assign(g, { rate: 1e6, era: 9, nextDraw: 4 * HOUR });
+  buyTickets(g, p, 'a', 'max');
+  drawLottery(g, 4 * HOUR, 0);
+  buyTickets(g, p, 'b', 1);
+  g.pot = 1e15;
+  endSeason(g, 4 * HOUR, []);
+  const cap = 360 * ticketCost(g, 0, 1);
+  assert.deepEqual([g.pot, g.draws.a.won, g.tickets.b.count], [cap, cap, 1]);
 });
 
 test('heists move a tenth of the loot or pay bail, with cooldown and shield', () => {

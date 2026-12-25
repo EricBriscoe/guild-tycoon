@@ -1,7 +1,7 @@
 // Discord Components V2 rendering for the game panel.
 import {
   AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
-  heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, stockQuote, toolCost, toolName, workPower, YEAR_HOURS,
+  heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, stockQuote, ticketCost, ticketsSold, maxTickets, toolCost, toolName, workPower, YEAR_HOURS,
 } from './game.ts';
 import type { BadgeKey, Guild, Player } from './game.ts';
 
@@ -16,7 +16,7 @@ export interface Panel {
   now: number;
   notice?: string;
   top: TopRow[];
-  /** Biggest all-time YOLO losers. */
+  /** Biggest all-time gambling losers. */
   shame: TopRow[];
   members: number;
 }
@@ -76,6 +76,8 @@ function home({ g, p, userId, now }: Panel) {
   const day = Math.floor(now / 86_400_000);
   const cost = toolCost(p.tool);
   const boss = g.boss && now < g.boss.until ? g.boss : null;
+  const held = g.tickets[userId]?.count ?? 0;
+  const most = maxTickets(g, held, p.coins);
   return [
     ...(boss ? [text(
       `👹 **${boss.name}** ${AFFIXES[boss.affix].tag} ${bar(boss.hp / boss.maxHp, 12)} ${fmt(boss.hp)} HP · escapes <t:${Math.ceil(boss.until / 1000)}:R>\n` +
@@ -88,7 +90,8 @@ function home({ g, p, userId, now }: Panel) {
     text(
       `**${rankName(p.lifetime)}**\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
-      `-# 🎰 Jackpot ${fmt(g.pot)} 🪙 · 📈 $MEME ${fmt(stockQuote(g).price)}\n` +
+      `-# 🎰 Jackpot ${fmt(g.pot)} 🪙, drawn <t:${g.nextDraw / 1000}:R>${g.nextDraw >= g.seasonEnds ? ` and paid in Season ${g.season + 1} coins` : ''} · 🎟️ ${held} of ${ticketsSold(g)} tickets\n` +
+      `-# 📈 $MEME ${fmt(stockQuote(g).price)}\n` +
       `-# 🏅 ${badgeTiers(p)} (+${Math.round(badgeTiers(p) * BADGE_BONUS * 100)}% production) · next: ${badge(nextBadge(p))}`,
     ),
     section(
@@ -101,9 +104,9 @@ function home({ g, p, userId, now }: Panel) {
       button('act:rally', '🖨️ Money printer', Style.Danger, now < g.rallyReadyAt),
     ),
     row(
-      button('act:yolo:10', '🎲 YOLO 10%', Style.Secondary, p.coins < 10),
-      button('act:yolo:50', '🎲 YOLO 50%', Style.Secondary, p.coins < 2),
-      button('act:yolo:all', '💀 All in', Style.Danger, p.coins < 1),
+      button('act:ticket:1', `🎟️ Ticket · ${fmt(ticketCost(g, held, 1))}`, Style.Secondary, most < 1),
+      button('act:ticket:10', `🎟️ ×10 · ${fmt(ticketCost(g, held, 10))}`, Style.Secondary, most < 10),
+      button('act:ticket:max', `💀 All in${most ? ` ×${most}` : ''}`, Style.Danger, most < 1),
       button('nav:heist', '🥷 Heist', Style.Secondary),
     ),
   ];
@@ -219,7 +222,7 @@ const VIEWS: Record<View, (panel: Panel) => object[]> = {
       (BADGE_KEYS.filter((key) => badgeTier(key, p.stats[key])).map((key) => badgeName(key, badgeTier(key, p.stats[key]))).join(' · ') || '*None yet.*') +
       `\n-# Next: ${badge(nextBadge(p))}`,
     ),
-    ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost to YOLO\n${column(shame.map((r) => fmt(r.earned))).map((lost, i) => `${lost} 🪙 <@${shame[i].id}>`).join('\n')}`)] : []),
+    ...(shame.length ? [separator, text(`**💀 Hall of shame** — most lost gambling\n${column(shame.map((r) => fmt(r.earned))).map((lost, i) => `${lost} 🪙 <@${shame[i].id}>`).join('\n')}`)] : []),
   ],
 };
 const NAV: [View, string][] = [['home', '🏠 Home'], ['build', '🏗️ Build'], ['stonks', '📈 Stonks'], ['guild', '🏰 Guild'], ['top', '🏆 Top']];

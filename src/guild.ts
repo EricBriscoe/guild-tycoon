@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTool, claimDrop, collectLoot, contest, daily, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work, yolo,
+  STAR_BONUS, autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -80,6 +80,7 @@ export class GuildDO extends DurableObject<Env> {
     const previous = g.champion;
     const seasonNews = this.endSeason(now);
     const crown = seasonNews ? { winner: g.champion || undefined, previous: previous !== g.champion ? previous || undefined : undefined } : undefined;
+    const drawNews = drawLottery(g, now, Math.random());
     const stockNews = tickStock(g, now);
     const escaped = tickBoss(g, now);
 
@@ -109,7 +110,7 @@ export class GuildDO extends DurableObject<Env> {
         if (live) g.feed.lines = [...g.feed.lines, claim.notice].slice(-FEED_LINES);
         response = { type: UPDATE_MESSAGE, data: renderFeed(live ? g.feed.lines : [claim.notice], 0) };
       }
-      const publish = this.publish([seasonNews, ...this.eraNews(before)].filter((line) => line !== undefined), false, token, now);
+      const publish = this.publish([seasonNews, drawNews, ...this.eraNews(before)].filter((line) => line !== undefined), false, token, now);
       this.persist(userId, p);
       return { response, publish, crown };
     } else if (kind === 'heist') {
@@ -129,7 +130,7 @@ export class GuildDO extends DurableObject<Env> {
       else if (name === 'tool') result = buyTool(p);
       else if (name === 'daily') result = daily(g, p, now);
       else if (name === 'rally') result = rally(g, p, now, who);
-      else if (name === 'yolo') result = yolo(g, p, args[0], now, Math.random(), Math.random(), who);
+      else if (name === 'ticket') result = buyTickets(g, p, userId, parseAmount(args[0]));
       else if (name === 'stonk') {
         view = 'stonks';
         result = trade(g, p, args[0], Number(args[1]));
@@ -145,10 +146,11 @@ export class GuildDO extends DurableObject<Env> {
       }
     }
 
+    const draws = command === 'top' ? undefined : collectDraws(g, p, userId); // wait for a panel to show the result on
     const badge = newBadges(g, p, stats, who);
     const drop = rollDrop(g, userId, now, Math.random());
     const boss = rollBoss(g, now, Math.random());
-    const news = [seasonNews, result?.announce, badge?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
+    const news = [seasonNews, drawNews, result?.announce, badge?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
     const publish = this.publish(news, drop !== undefined || boss !== undefined || seasonNews !== undefined, token, now);
     this.persist(userId, p);
 
@@ -156,7 +158,7 @@ export class GuildDO extends DurableObject<Env> {
       return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish, crown };
     }
     const data = renderPanel({
-      view, g, p, userId, now, notice: [loot, result?.notice ?? welcomeBack(g, p, away, now), badge?.notice].filter(Boolean).join('\n> ') || undefined,
+      view, g, p, userId, now, notice: [loot, draws, result?.notice ?? welcomeBack(g, p, away, now), badge?.notice].filter(Boolean).join('\n> ') || undefined,
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,

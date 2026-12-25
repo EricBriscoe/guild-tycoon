@@ -26,7 +26,7 @@ function setup() {
   const edit = (table: string, id: string | number, change: object) =>
     db.prepare(`UPDATE ${table} SET data = json_patch(data, ?) WHERE id = ?`).run(JSON.stringify(change), id);
   const player = (id: string) => JSON.parse(db.prepare('SELECT data FROM players WHERE id = ?').get(id)!.data as string);
-  return { open, edit, player };
+  return { open, edit, player, db };
 }
 const act = (guild: Guild, userId: string, customId: string, rest: Partial<GameRequest> = {}) =>
   JSON.stringify(guild.interact({ userId, customId, token: 't', ...rest }));
@@ -43,21 +43,62 @@ test('the hall of shame ranks the three biggest losers, biggest first', () => {
   assert.deepEqual([...shame.matchAll(/<@(\w+)>/g)].map((m) => m[1]), ['big', 'middle', 'small']);
 });
 
-test('YOLO losses add up and survive a new season', () => {
+test('a draw that comes due while the guild is idle runs on the next visit, before anything else', (t) => {
   const { open, edit, player } = setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 1) });
+  for (const id of ['a', 'b', 'c']) act(open(), id, 'nav:home');
+  edit('players', 'a', { coins: 1000 });
+  assert.match(act(open(), 'a', 'act:ticket:1'), /Jackpot 20 🪙.*1 of 1 tickets/);
+
+  t.mock.timers.setTime(Date.UTC(2026, 11, 16, 23));
+  edit('players', 'b', { coins: 1000 });
+  const late = act(open(), 'b', 'act:ticket:1'); // too late for the 04:00 draw
+  assert.match(late, /<@a> won the \*\*20 🪙\*\* jackpot with 1 of 1 tickets/);
+  assert.match(late, new RegExp(`Jackpot 20 🪙, drawn <t:${Date.UTC(2026, 11, 17) / 1000}:R>`));
+  assert.equal(player('a').coins, 980);
+
+  // Grabbing a check doesn't open the panel, so the news of the win waits for one that does.
+  act(open(), 'a', 'drop:1');
+  assert.equal(player('a').coins, 980);
+  assert.match(act(open(), 'a', 'nav:home'), /JACKPOT.*New badge.*Jackpot Hunter I/);
+  assert.equal(player('a').coins, 1000);
+  assert.doesNotMatch(act(open(), 'a', 'nav:home'), /JACKPOT/);
+});
+
+test("a season's last draw pays out in the new season", (t) => {
+  const { open, edit, player } = setup();
+  const end = Date.UTC(2026, 11, 21);
+  t.mock.timers.enable({ apis: ['Date'], now: end - 3_600_000 });
   act(open(), 'a', 'nav:home');
-  const { random } = Math;
-  Math.random = () => 0.99; // every bet loses
-  try {
-    edit('players', 'a', { coins: 1000 });
-    act(open(), 'a', 'act:yolo:50');
-    edit('players', 'a', { lastYolo: 0 });
-    act(open(), 'a', 'act:yolo:all');
-    assert.deepEqual([player('a').coins, player('a').yoloLost], [0, 1000]);
-    edit('guild', 1, { seasonEnds: 1, era: 9 });
-    act(open(), 'a', 'nav:home');
-  } finally {
-    Math.random = random;
-  }
-  assert.deepEqual([player('a').season, player('a').yoloLost, player('a').stats.rekt], [2, 1000, 2]);
+  edit('players', 'a', { coins: 1e6 });
+  edit('guild', 1, { seasonEnds: end });
+  assert.match(act(open(), 'a', 'act:ticket:max'), /paid in Season 2 coins/);
+  t.mock.timers.setTime(end);
+  act(open(), 'a', 'nav:home');
+  assert.deepEqual([player('a').season, player('a').coins], [2, 7200]);
+});
+
+test('a guild saved in the YOLO days keeps its jackpot, badges, losses and coins', (t) => {
+  const { open, edit, player, db } = setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 26, 1) });
+  act(open(), 'a', 'nav:home');
+  const old = { coins: 5e6, lastYolo: 1, lastYoloNews: 1, yoloLost: 1.1e20, stats: { yolos: 12, rekt: 17, jackpots: 1 } };
+  edit('players', 'a', old);
+  edit('guild', 1, { pot: 750, tickets: null, draws: null, nextDraw: null }); // json_patch drops null keys
+  assert.equal(JSON.parse(db.prepare('SELECT data FROM guild').get()!.data as string).tickets, undefined);
+
+  const panel = act(open(), 'a', 'nav:top');
+  assert.match(panel, /Degen II · 💀 Rekt II · 🎰 Jackpot Hunter I/);
+  assert.match(panel, /Hall of shame\*\* — most lost gambling\\n`110Qi` 🪙 <@a>/);
+  assert.match(act(open(), 'a', 'nav:home'), /Jackpot 750 🪙/);
+  const { coins, yoloLost, stats } = player('a');
+  assert.deepEqual([coins, yoloLost, stats], [5e6, 1.1e20, old.stats]);
+});
+
+test('a jackpot left over from an old season is cut to an hour of guild income', (t) => {
+  const { open, edit } = setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 28, 1) });
+  act(open(), 'a', 'nav:home');
+  edit('guild', 1, { pot: 1e19, nextDraw: null });
+  assert.match(act(open(), 'a', 'nav:home'), /Jackpot 7.2K 🪙/);
 });

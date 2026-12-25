@@ -15,8 +15,10 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   (money printer strength).
 - Fire up the **money printer** for a 15-minute server-wide boost, and claim a **daily bonus** that
   grows with your streak.
-- **YOLO** a share of your coins on a double-or-nothing. Half of every loss feeds the guild jackpot,
-  which any YOLO can hit; the biggest losers make the hall of shame.
+- Buy **lottery** tickets. Every coin goes into the jackpot, and every four hours (00:00 UTC, 04:00…)
+  one ticket takes it all; if nobody bought any, it rolls over. Prices follow the guild's income and
+  each ticket you hold makes your next one 25% pricier, so nobody can simply buy the draw. A season's
+  last draw pays out in the new season. The biggest losers make the hall of shame.
 - Invest in **$MEME**, stock in the guild itself. Its price is the guild's earnings times a market-like
   P/E, so it grows at the pace of the game, crashes now and then, and splits 10-for-1 whenever a share
   hits 1,000. A fiscal year lasts two hours and pays about a 1.8% dividend, which counts as earnings.
@@ -28,7 +30,7 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
 - Every few hours a **raid boss** attacks. For 20 minutes every Work swing hits it; if the guild
   beats it in time, each fighter gets twice their damage back as loot. Bosses can roll a twist:
   Armored, Enraged, Swarming (more fighters hit harder) or Bounty (the finishing blow pays out).
-- **Badges** count everything you do, from heists to daily bonuses to YOLO losses. Each has endless
+- **Badges** count everything you do, from heists to daily bonuses to lost lottery draws. Each has endless
   tiers (1, 10, 100… of that action), and every tier adds 2% production forever.
 - Public events are folded into a single **news** message that is edited in place, so a busy guild
   doesn't flood the channel.

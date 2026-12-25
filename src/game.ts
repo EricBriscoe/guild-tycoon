@@ -19,8 +19,14 @@ export interface Guild {
   rallyUntil: number;
   rallyReadyAt: number;
   lifetime: number;
-  /** Jackpot fed by lost YOLO bets. */
+  /** Lottery jackpot: the price of every ticket sold since someone last won. */
   pot: number;
+  /** Tickets in the next draw, by player. */
+  tickets: Record<string, { count: number; spent: number }>;
+  /** When the next draw is due, or 0 if unscheduled. */
+  nextDraw: number;
+  /** Draw results waiting for each ticket holder's next action, like `loot`. */
+  draws: Record<string, { wins: number; won: number; losses: number; lost: number }>;
   /** Id (its drop time) of the open stimulus check, or 0. */
   drop: number;
   /** Player whose activity triggered it; they can't claim it. */
@@ -73,9 +79,7 @@ export interface Player {
   dailyDay: number;
   streak: number;
   seen: number;
-  lastYolo: number;
-  /** Last time one of this player's all-ins was announced. */
-  lastYoloNews: number;
+  /** Coins lost gambling, ever: on losing lottery tickets, and on the YOLO bets that came before them. */
   yoloLost: number;
   heistReadyAt: number;
   shieldUntil: number;
@@ -150,15 +154,13 @@ const WORK_BANK_MS = 60_000;
 const RALLY_MS = 15 * 60_000;
 const RALLY_COOLDOWN_MS = 2 * 3_600_000;
 const DAY_MS = 86_400_000;
-const YOLO_COOLDOWN_MS = 10_000;
-const YOLO_NEWS_COOLDOWN_MS = 10 * 60_000;
-const YOLO_WIN_CHANCE = 0.47;
-/** Bet fraction → chance to also hit the jackpot. */
-export const YOLO_BETS: Record<string, { fraction: number; jackpot: number }> = {
-  '10': { fraction: 0.1, jackpot: 0.01 },
-  '50': { fraction: 0.5, jackpot: 0.025 },
-  all: { fraction: 1, jackpot: 0.05 },
-};
+/** Draws land on multiples of this in UTC, so one always coincides with the end of a season. */
+const DRAW_MS = 4 * 3_600_000;
+/** The first ticket costs this many seconds of the whole guild's income, and never less than a few swings. */
+const TICKET_SECONDS = 10;
+const MIN_TICKET = 20;
+/** Each ticket you hold makes the next one pricier, so ten times the coins buys only about ten more. */
+const TICKET_GROWTH = 1.25;
 const HEIST_COOLDOWN_MS = 30 * 60_000;
 const HEIST_SHIELD_MS = 3_600_000;
 const HEIST_CHANCE = 0.4;
@@ -225,9 +227,9 @@ export const BADGES = {
   bosses: { emoji: '⚔️', name: 'Raider', counts: 'bosses beaten', base: 1 },
   heists: { emoji: '🥷', name: 'Cat Burglar', counts: 'successful heists', base: 1 },
   busts: { emoji: '🚨', name: 'Most Wanted', counts: 'heists gone wrong', base: 1 },
-  yolos: { emoji: '🎲', name: 'Degen', counts: 'YOLO wins', base: 1 },
-  rekt: { emoji: '💀', name: 'Rekt', counts: 'YOLO losses', base: 1 },
-  jackpots: { emoji: '🎰', name: 'Jackpot Hunter', counts: 'jackpots hit', base: 1 },
+  yolos: { emoji: '🎟️', name: 'Degen', counts: 'lottery tickets bought', base: 1 }, // the key predates the lottery
+  rekt: { emoji: '💀', name: 'Rekt', counts: 'lottery draws lost', base: 1 },
+  jackpots: { emoji: '🎰', name: 'Jackpot Hunter', counts: 'jackpots won', base: 1 },
   trades: { emoji: '📈', name: 'Day Trader', counts: 'profitable $MEME sales', base: 1 },
 };
 export type BadgeKey = keyof typeof BADGES;
@@ -272,7 +274,7 @@ export function newBadges(g: Guild, p: Player, before: Player['stats'], who: str
 }
 
 /** Weekly rule twists. Each one multiplies some of these base values. */
-const BASE_MODS = { work: 1, build: 1, milestone: 1, project: 1, heist: 1, heistLoot: 1, jackpot: 1, stock: 1, drops: 1, bosses: 1, bossHp: 1, rally: 1, daily: 1 };
+const BASE_MODS = { work: 1, build: 1, milestone: 1, project: 1, heist: 1, heistLoot: 1, draws: 1, stock: 1, drops: 1, bosses: 1, bossHp: 1, rally: 1, daily: 1 };
 export type Mods = typeof BASE_MODS;
 export const MUTATORS: { emoji: string; name: string; effect: string; mods: Partial<Mods> }[] = [
   { emoji: '🐂', name: 'Bull Market', effect: '$MEME pays 1.5× dividends', mods: { stock: 1.5 } },
@@ -281,7 +283,7 @@ export const MUTATORS: { emoji: string; name: string; effect: string; mods: Part
   { emoji: '⛏️', name: 'Gold Rush', effect: 'buildings double every 15 instead of 25', mods: { milestone: 0.6 } },
   { emoji: '🚔', name: 'Crime Wave', effect: 'heists succeed 60% of the time for double loot', mods: { heist: 1.5, heistLoot: 2 } },
   { emoji: '🛡️', name: 'Neighborhood Watch', effect: 'heists succeed 20% of the time', mods: { heist: 0.5 } },
-  { emoji: '🎰', name: 'Casino Week', effect: 'jackpot odds ×3', mods: { jackpot: 3 } },
+  { emoji: '🎰', name: 'Casino Week', effect: 'lottery draws twice as often', mods: { draws: 0.5 } },
   { emoji: '👹', name: 'Boss Rush', effect: 'bosses every 1–2 hours, half HP', mods: { bosses: 1 / 3, bossHp: 0.5 } },
   { emoji: '🚁', name: 'Helicopter Money', effect: 'stimulus checks three times as often', mods: { drops: 1 / 3 } },
   { emoji: '🖨️', name: 'Brrr Week', effect: 'money printer runs twice as long, recharges twice as fast', mods: { rally: 2 } },
@@ -329,10 +331,12 @@ export const projectCost = (g: Guild, i: number, level: number) => PROJECTS[i].c
 /** Buildings per output doubling this season. */
 export const milestone = (g: Guild) => Math.round(MILESTONE * mods(g).milestone);
 export const genOutput = (g: Guild, k: number, count: number) => GENERATORS[k].rate * 2 ** Math.floor(count / milestone(g)) * mods(g).build;
-export const genCost = (k: number, owned: number, n: number) =>
-  (GENERATORS[k].cost * GEN_GROWTH ** owned * (GEN_GROWTH ** n - 1)) / (GEN_GROWTH - 1);
-export const maxAffordable = (k: number, owned: number, coins: number) =>
-  Math.max(0, Math.floor(Math.log((coins * (GEN_GROWTH - 1)) / (GENERATORS[k].cost * GEN_GROWTH ** owned) + 1) / Math.log(GEN_GROWTH) + 1e-9));
+/** Price of the next `n` things when each costs `growth` times the last. */
+const bulkCost = (first: number, growth: number, n: number) => (first * (growth ** n - 1)) / (growth - 1);
+const bulkMax = (first: number, growth: number, coins: number) =>
+  Math.max(0, Math.floor(Math.log((coins * (growth - 1)) / first + 1) / Math.log(growth) + 1e-9));
+export const genCost = (k: number, owned: number, n: number) => bulkCost(GENERATORS[k].cost * GEN_GROWTH ** owned, GEN_GROWTH, n);
+export const maxAffordable = (k: number, owned: number, coins: number) => bulkMax(GENERATORS[k].cost * GEN_GROWTH ** owned, GEN_GROWTH, coins);
 export const baseRate = (g: Guild, gens: number[]) => gens.reduce((sum, count, k) => sum + count * genOutput(g, k, count), 0);
 /**
  * A swing pays a flat amount plus a slice of passive income. Tool and Forge levels grow that slice
@@ -349,7 +353,7 @@ const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 export function newGuild(now: number): Guild {
   return {
     era: 1, progress: 0, stars: 0, record: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
-    projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, lifetime: 0, pot: 0,
+    projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, lifetime: 0, pot: 0, tickets: {}, nextDraw: 0, draws: {},
     drop: 0, dropBy: '', dropClaims: [], nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '', mutators: [],
     seed: Math.floor(Math.random() * 2 ** 32), stock: freshStock(), unreported: 0, dividendIdx: 0,
     feed: { token: '', id: '', at: 0, lines: [] },
@@ -360,7 +364,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lastYolo: 0, lastYoloNews: 0, yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
+    yoloLost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
   };
 }
 
@@ -542,7 +546,8 @@ export const nextSeasonEnd = (t: number) => (Math.floor((t - SEASON_OFFSET_MS) /
 
 /**
  * Close the season: crown the top earner, bank stars for the era reached and reset the guild to Era 1.
- * Bumping `ascensions` resets each player lazily on their next settle; boss fights and loot don't carry over.
+ * Bumping `ascensions` resets each player lazily on their next settle; boss fights and loot don't carry over,
+ * but the lottery does, so call this before `drawLottery` and the season's last draw pays out in the new one.
  */
 export function endSeason(g: Guild, now: number, podium: { id: string; score: number }[]): string {
   const stars = starsFor(g);
@@ -552,6 +557,8 @@ export function endSeason(g: Guild, now: number, podium: { id: string; score: nu
     stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), stock: freshStock(), unreported: 0, boss: null, loot: {},
     season, seasonEnds: nextSeasonEnd(now), mutators: rollMutators(g.seed, season),
   });
+  g.pot = carryOver(g, g.pot);
+  for (const draw of Object.values(g.draws)) draw.won = carryOver(g, draw.won);
   const [first, ...rest] = podium;
   if (first) g.champion = first.id;
   return `🏁 **Season ${season - 1} is over!** ` +
@@ -707,44 +714,65 @@ export function trade(g: Guild, p: Player, side: string, percent: number): Resul
   return { notice: `${profit >= 0 ? '💰' : '🧻'} Sold for ${fmt(proceeds)} 🪙 (${profit >= 0 ? '+' : '−'}${fmt(Math.abs(profit))}).` };
 }
 
-/** Double-or-nothing on a share of your coins; half of every loss feeds the guild jackpot. */
-export function yolo(g: Guild, p: Player, size: string, now: number, roll: number, jackpotRoll: number, who: string): Result {
-  const { fraction, jackpot } = YOLO_BETS[size] ?? YOLO_BETS['10'];
-  const odds = jackpot * mods(g).jackpot;
-  if (now - p.lastYolo < YOLO_COOLDOWN_MS) return { notice: `🎲 The dealer is shuffling, ready <t:${Math.ceil((p.lastYolo + YOLO_COOLDOWN_MS) / 1000)}:R>.` };
-  const bet = p.coins * fraction;
-  if (bet < 1) return { notice: "🎲 You're too broke to gamble." };
-  p.lastYolo = now;
-  const win = roll < YOLO_WIN_CHANCE;
-  if (win) {
-    p.coins += bet;
-    count(p, 'yolos');
-  } else {
-    p.coins -= bet;
-    count(p, 'rekt');
-    p.yoloLost += bet;
-    g.pot += bet / 2;
-  }
-  const prize = jackpotRoll < odds ? Math.min(g.pot, bet * 50) : 0;
-  p.coins += prize;
-  g.pot -= prize;
-  if (prize >= 1) count(p, 'jackpots');
+const nextTicket = (g: Guild, owned: number) => Math.max(MIN_TICKET, g.rate * TICKET_SECONDS) * baseMultiplier(g) * TICKET_GROWTH ** owned;
+export const ticketCost = (g: Guild, owned: number, n: number) => bulkCost(nextTicket(g, owned), TICKET_GROWTH, n);
+export const maxTickets = (g: Guild, owned: number, coins: number) => bulkMax(nextTicket(g, owned), TICKET_GROWTH, coins);
+/** Coins from richer times are worth at most an hour of the guild's income now. */
+const carryOver = (g: Guild, coins: number) => Math.min(coins, (nextTicket(g, 0) * 3600) / TICKET_SECONDS);
 
-  // One public all-in story per player every ten minutes, so a hot streak doesn't flood the channel.
-  const notable = fraction === 1 && bet >= eraGoal(g.era) / 1000 && now - p.lastYoloNews >= YOLO_NEWS_COOLDOWN_MS;
-  if (notable) p.lastYoloNews = now;
-  let notice = win ? `🎲 **Stonks!** You won ${fmt(bet)} 🪙.` : `🎲 **Rekt.** You lost ${fmt(bet)} 🪙.`;
-  let announce: string | undefined;
-  if (notable) {
-    announce = win
-      ? `🚀 ${who} went **all in** with ${fmt(bet)} 🪙 and doubled it. ${EMOJI.nfa}`
-      : `💀 ${who} went **all in** with ${fmt(bet)} 🪙 and lost everything. ${EMOJI.lost}`;
+export function buyTickets(g: Guild, p: Player, userId: string, amount: number | 'max'): Result {
+  const held = g.tickets[userId] ?? { count: 0, spent: 0 };
+  const n = amount === 'max' ? maxTickets(g, held.count, p.coins) : amount;
+  const cost = ticketCost(g, held.count, n);
+  if (n < 1 || p.coins < cost) return { notice: "🎟️ You're too broke to gamble." };
+  p.coins -= cost;
+  g.pot += cost;
+  g.tickets[userId] = { count: held.count + n, spent: held.spent + cost };
+  count(p, 'yolos', n);
+  return { notice: `🎟️ Bought **${n} ticket${n === 1 ? '' : 's'}** for ${fmt(cost)} 🪙.` };
+}
+
+/** Once a draw is due, one ticket takes the whole jackpot. With no tickets sold it rolls over. */
+export function drawLottery(g: Guild, now: number, roll: number): string | undefined {
+  if (now < g.nextDraw) return;
+  if (!g.nextDraw) g.pot = carryOver(g, g.pot); // first draw since YOLO, whose jackpot may date from an older season
+  const interval = DRAW_MS * mods(g).draws;
+  g.nextDraw = (Math.floor(now / interval) + 1) * interval;
+  const holders = Object.entries(g.tickets);
+  if (!holders.length) return;
+  const sold = ticketsSold(g);
+  let pick = roll * sold;
+  const [winner, { count: held }] = holders.find(([, { count }]) => (pick -= count) < 0)!;
+  for (const [id, { spent }] of holders) {
+    const draw = (g.draws[id] ??= { wins: 0, won: 0, losses: 0, lost: 0 });
+    if (id === winner) {
+      draw.wins++;
+      draw.won += g.pot;
+    } else {
+      draw.losses++;
+      draw.lost += spent;
+    }
   }
-  if (prize >= 1) {
-    notice += ` 🎰 **JACKPOT!** +${fmt(prize)} 🪙`;
-    announce = `🎰 ${who} hit the **guild jackpot** for ${fmt(prize)} 🪙! ${EMOJI.nfa}`;
-  }
-  return { notice, announce };
+  const news = `🎰 <@${winner}> won the **${fmt(g.pot)} 🪙** jackpot with ${held} of ${sold} tickets. ${EMOJI.nfa}`;
+  Object.assign(g, { pot: 0, tickets: {} });
+  return news;
+}
+
+export const ticketsSold = (g: Guild) => Object.values(g.tickets).reduce((sum, { count }) => sum + count, 0);
+
+/** Pay out and count the draws a player had tickets in since they last played. */
+export function collectDraws(g: Guild, p: Player, userId: string): string | undefined {
+  const draw = g.draws[userId];
+  if (!draw) return;
+  delete g.draws[userId];
+  p.coins += draw.won;
+  p.yoloLost += draw.lost;
+  count(p, 'jackpots', draw.wins);
+  count(p, 'rekt', draw.losses);
+  return [
+    draw.wins && `🎰 **JACKPOT!** +${fmt(draw.won)} 🪙`,
+    draw.losses && `🎟️ **Rekt.** Your losing tickets cost ${fmt(draw.lost)} 🪙.`,
+  ].filter(Boolean).join(' ');
 }
 
 export const heistChance = (g: Guild) => HEIST_CHANCE * mods(g).heist;
