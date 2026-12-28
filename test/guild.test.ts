@@ -233,3 +233,18 @@ test('the heist tab suggests marks to rob with one press, and remembers who did 
   assert.match(act(open(), '2', 'nav:heist'), /<@1> · .*robbed you <t:/);
   assert.match(act(open(), '3', 'heist', { target: '1' }), /Clean getaway: \+100/); // the picker still works
 });
+
+test('players hear once in the news, and on the Guild tab, that the rules change next season', (t) => {
+  const { open, edit } = setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 29) });
+  act(open(), 'a', 'nav:home');
+  edit('guild', 1, { season: 3, stars: 50, seasonEnds: Date.UTC(2027, 0, 4), rulesTold: false, feed: { at: 0 } });
+  assert.match(act(open(), 'a', 'nav:home'), /"publish".*From Season 4, eras take longer.*50 ⭐ will give ×4\.5, not ×29\.5/);
+  assert.doesNotMatch(act(open(), 'a', 'nav:home'), /"publish"/);
+  assert.match(act(open(), 'a', 'nav:guild'), /each ×1\.07 production.*📣 \*\*From Season 4/);
+  t.mock.timers.setTime(Date.UTC(2027, 0, 4, 1));
+  const after = act(open(), 'a', 'nav:guild');
+  assert.match(after, /each \+7% production/);
+  assert.doesNotMatch(after, /From Season/);
+  assert.match(after, /New rules: each ⭐ now adds 7%/);
+});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starsFor, tick, work, heist, pickMarks, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starMult, starsFor, tick, work, heist, pickMarks, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
 } from '../src/game.ts';
 import type { Guild, Player } from '../src/game.ts';
 
@@ -115,7 +115,7 @@ test('a long-idle guild catches up through many eras without hanging', () => {
   buyGen(g, p, 7, 100);
   tick(g, 365 * 86_400_000);
   assert.ok(g.era > 3);
-  assert.ok(g.progress < eraGoal(g.era));
+  assert.ok(g.progress < eraGoal(g));
 });
 
 const HOUR = 3_600_000;
@@ -224,6 +224,28 @@ test('suggested marks are ranked by haul, nudged by grudges and the lead, and re
   assert.deepEqual(marks({ robber: '<@rich>', robbedAt: now - 1000 }, idle, rich), ['rich', 'idle']);
   assert.deepEqual(marks({ robber: '' }, other('robbed', { coins: 20_000, robbedAt: now - 2 * 3_600_000 }), rich), ['rich', 'robbed']);
   assert.equal(marks({}, ...Array.from({ length: 9 }, (_, i) => other(String(i), { coins: 1000 }))).length, 5);
+});
+
+test('stars add 7% each and raise the goals, from low for a new guild up to a flatter curve', () => {
+  const { g } = setup();
+  const goals = (stars: number) => [1, 2, 8].map((era) => eraGoal({ ...g, stars, era }));
+  assert.deepEqual(goals(0), [1e6, 1e8, 1e11 * 14 ** 7]);
+  assert.deepEqual(goals(50), goals(500));
+  near(goals(50)[0], 1e11);
+  near(starMult({ ...g, stars: 50 }), 4.5);
+});
+
+test('the season under way when the rules change keeps the old ones until it ends, then says so', () => {
+  const { g } = setup();
+  const end = Date.UTC(2027, 0, 4);
+  Object.assign(g, { stars: 50, record: 10, era: 9, seasonEnds: end });
+  assert.equal(eraGoal(g), 1e22);
+  near(starMult(g), 1.07 ** 50);
+  const news = endSeason(g, end, []);
+  assert.match(news, /\+5 ⭐[\s\S]*each ⭐ now adds 7% production \(×4\.9 in all\)/);
+  near(eraGoal(g), 1e11);
+  near(starMult(g), 4.85);
+  assert.doesNotMatch(endSeason(g, end + 7 * 86_400_000, []), /New rules/);
 });
 
 test('stimulus checks drop on a timer and everyone else can cash one while it is open', () => {

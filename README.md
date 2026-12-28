@@ -42,8 +42,9 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
 - Every week is a **season**, ending Monday 00:00 UTC. What wins rotates weekly: most coins earned,
   most successful heists, most bosses beaten or most stimulus checks cashed. The winner gets the
   🏆 Tycoon Champion role, and everyone restarts at Era 1. Getting within one era of the guild's
-  record era (Era 8 at first) banks stars, more for each era past it. Each star multiplies
-  production by 1.07 forever, so the record creeps up season after season.
+  record era (Era 8 at first) banks stars, more for each era past it. Each star adds
+  7% production forever, so the record creeps up season after season. A new server's first eras come
+  quickly; goals grow with its stars until each era needs 14 times the last.
 - Each season rolls two **mutators** that twist the rules for the week, such as Crime Wave (heists
   succeed more often and steal twice as much), Boss Rush or Gold Rush.
 

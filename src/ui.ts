@@ -1,7 +1,7 @@
 // Discord Components V2 rendering for the game panel.
 import {
-  AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
-  heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, stockQuote, ticketCost, ticketsSold, maxTickets, toolCost, toolName, workPower, YEAR_HOURS,
+  AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_PERCENT, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
+  heistChance, milestone, mods, multiplier, mutatorList, oldRules, projectCost, rallyActive, rallyMult, rankName, rulesNotice, starsFor, stockQuote, ticketCost, ticketsSold, maxTickets, toolCost, toolName, workPower, YEAR_HOURS,
 } from './game.ts';
 import type { BadgeKey, Guild, Mark, Player } from './game.ts';
 
@@ -45,7 +45,7 @@ const duration = (seconds: number) =>
       : seconds < 99 * 86_400 ? `${Math.round(seconds / 86_400)}d` : '99d+';
 
 function header({ g, now }: Panel) {
-  const goal = eraGoal(g.era);
+  const goal = eraGoal(g);
   const perSec = g.rate * multiplier(g, now);
   const eta = perSec > 0 ? ` · next era in ~${duration((goal - g.progress) / perSec)}` : '';
   const rallyLine = rallyActive(g, now) ? ` · 🖨️ Printer ×${rallyMult(g)} ends <t:${Math.ceil(g.rallyUntil / 1000)}:R>` : '';
@@ -153,7 +153,8 @@ function guild({ g, p, members }: Panel) {
     separator,
     text(
       `**Season ${g.season}** · ${crown(g)} wins the 🏆 Tycoon Champion role\n` +
-      `⭐ from Era ${starFloor(g)} up, each ×${STAR_BONUS} production forever: **+${stars}** so far\n` +
+      `⭐ from Era ${starFloor(g)} up, each ${oldRules(g) ? '×1.07' : `+${STAR_PERCENT}%`} production forever: **+${stars}** so far\n` +
+      (oldRules(g) ? `📣 ${rulesNotice(g)}\n` : '') +
       `${mutatorList(g)}\n-# Coins, buildings and projects reset each season.`,
     ),
     text(`-# 👥 ${members} member${members === 1 ? "" : "s"} · 🏁 ${g.season - 1} season${g.season === 2 ? '' : 's'} played · 🪙 ${fmt(g.lifetime)} earned all-time`),
@@ -276,7 +277,7 @@ export function renderFeed(lines: string[], dropId: number) {
 
 /** Public message payload for `/top`. */
 export function renderTop(g: Guild, now: number, top: TopRow[]) {
-  const goal = eraGoal(g.era);
+  const goal = eraGoal(g);
   return {
     flags: COMPONENTS_V2,
     allowed_mentions: { parse: [] },

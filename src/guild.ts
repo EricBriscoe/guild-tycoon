@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, pickMarks, rally, rollDrop, settle, tick, tickStock, trade, work,
+  autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, oldRules, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, pickMarks, rally, rollDrop, rulesNotice, settle, starMult, tick, tickStock, trade, work,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { listeningFor } from './market.ts';
@@ -54,7 +54,7 @@ const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 
 /** What happened since a returning player last played. */
 function welcomeBack(g: Guild, p: Player, away: { coins: number; run: number; seen: number }, now: number) {
   if (!away.seen || now - away.seen < AWAY_MS) return;
-  if (p.run !== away.run) return `🏁 Season ${g.season} started. ×${fmt(STAR_BONUS ** g.stars)} production from ⭐.`;
+  if (p.run !== away.run) return `🏁 Season ${g.season} started. ×${fmt(starMult(g))} production from ⭐.`;
   return `💤 +${fmt(p.coins - away.coins)} 🪙 since <t:${Math.floor(away.seen / 1000)}:R>.`;
 }
 
@@ -160,7 +160,9 @@ export class GuildDO extends DurableObject<Env> {
     const badge = newBadges(g, p, past.stats, who);
     const drop = rollDrop(g, userId, now, Math.random());
     const boss = rollBoss(g, now, Math.random());
-    const news = [seasonNews, drawNews, result?.announce, badge?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
+    const heads = oldRules(g) && !g.rulesTold ? `📣 ${rulesNotice(g)}` : undefined;
+    if (heads) g.rulesTold = true;
+    const news = [seasonNews, heads, drawNews, result?.announce, badge?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
     const publish = this.publish(news, drop !== undefined || boss !== undefined || seasonNews !== undefined, token, now);
     this.persist(userId, p);
 

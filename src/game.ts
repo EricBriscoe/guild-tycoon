@@ -60,6 +60,8 @@ export interface Guild {
   champion: string;
   /** This season's rule twists, as indices into MUTATORS. */
   mutators: number[];
+  /** The news has said the rules are about to change. Remove with `oldRules`. */
+  rulesTold?: boolean;
   /** The public news message currently being edited in place, and its lines. */
   feed: { token: string; id: string; at: number; lines: string[] };
 }
@@ -221,8 +223,8 @@ const DROP_SPREAD_MS = 2 * 3_600_000;
 const DROP_OPEN_MS = 10 * 60_000;
 /** Seasons bank stars once the guild reaches this era. */
 export const STAR_ERA = 8;
-/** Each star multiplies production, compounding. */
-export const STAR_BONUS = 1.07;
+/** Production each star adds, in percent. */
+export const STAR_PERCENT = 7;
 const STARS_PER_ERA = 5;
 
 /** Each badge has endless tiers: tier N needs `base` × 10^(N-1) of its action. */
@@ -325,14 +327,26 @@ export const toolName = (level: number) =>
 export const rankName = (lifetime: number) =>
   RANKS[Math.min(RANKS.length - 1, Math.floor(Math.log10(Math.max(1, lifetime)) / 2.5))];
 
-export const eraGoal = (era: number) => 1_000_000 * 100 ** (era - 1);
+/** Seasons ending by now still play by the old rules: 1.07× per star, compounding, and 100× per era. Remove once they have. */
+const OLD_RULES_END = Date.UTC(2027, 0, 4);
+export const oldRules = (g: Guild) => g.seasonEnds > 0 && g.seasonEnds <= OLD_RULES_END;
+export const starMult = (g: Guild, old = oldRules(g)) => (old ? 1.07 ** g.stars : 1 + (STAR_PERCENT / 100) * g.stars);
+export const rulesNotice = (g: Guild) =>
+  `**From Season ${g.season + 1}, eras take longer.** Each ⭐ will add ${STAR_PERCENT}% production instead of multiplying it by 1.07, ` +
+  `so ${g.stars} ⭐ will give ×${fmt(starMult(g, false))}, not ×${fmt(starMult(g))}. Stars and records stay, and this season plays on as it is.`;
+/**
+ * Goals start low for a new guild and rise with its stars, up to a curve where a week of play is
+ * spread over the eras instead of the opening burst clearing most of them.
+ */
+export const eraGoal = (g: Guild) =>
+  oldRules(g) ? 1e6 * 100 ** (g.era - 1) : Math.min(1e6 * 1.26 ** g.stars * 100 ** (g.era - 1), 1e11 * 14 ** (g.era - 1));
 /** Seasons bank ⭐ for getting within one era of the guild record, and more for each era past it. */
 export const starFloor = (g: Guild) => Math.max(STAR_ERA, g.record - 1);
 export const starsFor = (g: Guild) => (g.era < starFloor(g) ? 0 : STARS_PER_ERA * (g.era - starFloor(g) + 1));
 export const rallyMult = (g: Guild) => 2 + 0.5 * g.projects[2].level;
 export const rallyActive = (g: Guild, now: number) => now < g.rallyUntil;
 /** Production multiplier without the money printer: lump sums use this so they can't be timed into a rally. */
-export const baseMultiplier = (g: Guild) => 2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * STAR_BONUS ** g.stars;
+export const baseMultiplier = (g: Guild) => 2 ** (g.era - 1) * (1 + 0.25 * g.projects[0].level) * starMult(g);
 export const multiplier = (g: Guild, now: number) => baseMultiplier(g) * (rallyActive(g, now) ? rallyMult(g) : 1);
 
 export const toolCost = (level: number) => 200 * 12 ** level;
@@ -378,8 +392,8 @@ export function newPlayer(g: Guild): Player {
 }
 
 function checkEra(g: Guild) {
-  while (g.progress >= eraGoal(g.era)) {
-    g.progress -= eraGoal(g.era);
+  while (g.progress >= eraGoal(g)) {
+    g.progress -= eraGoal(g);
     g.era++;
   }
 }
@@ -392,12 +406,12 @@ export function tick(g: Guild, now: number) {
     const end = t < g.rallyUntil && g.rallyUntil < now ? g.rallyUntil : now;
     const perSec = g.rate * mult;
     const secs = (end - t) / 1000;
-    const need = eraGoal(g.era) - g.progress;
+    const need = eraGoal(g) - g.progress;
     if (perSec * secs >= need) {
       const used = need / perSec;
       g.idx += mult * used;
       g.lifetime += need;
-      g.progress = eraGoal(g.era);
+      g.progress = eraGoal(g);
       checkEra(g);
       t += used * 1000;
     } else {
@@ -561,6 +575,7 @@ export const nextSeasonEnd = (t: number) => (Math.floor((t - SEASON_OFFSET_MS) /
 export function endSeason(g: Guild, now: number, podium: { id: string; score: number }[]): string {
   const stars = starsFor(g);
   const record = g.era > g.record;
+  const changed = oldRules(g);
   const season = g.season + 1;
   Object.assign(g, {
     stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), stock: freshStock(), market: freshMarket(), unreported: 0, boss: null, loot: {},
@@ -575,7 +590,8 @@ export function endSeason(g: Guild, now: number, podium: { id: string; score: nu
     (first ? `🏆 <@${first.id}> is the ${contest(season - 1).emoji} ${contest(season - 1).title} champion with ${contestScore(season - 1, first.score)}` + rest.map((r, i) => `, ${['🥈', '🥉'][i]} <@${r.id}>`).join('') + '. ' : '') +
     (record ? `New guild record: Era ${g.record}! ` : '') + (stars ? `+${stars} ⭐. ` : '') +
     `**Season ${g.season}** starts from zero, ends <t:${g.seasonEnds / 1000}:R>.\n` +
-    `${contest(season).emoji} **${contest(season).title}** week: most ${contest(season).goal} wins. ${mutatorList(g)}`;
+    `${contest(season).emoji} **${contest(season).title}** week: most ${contest(season).goal} wins. ${mutatorList(g)}` +
+    (changed ? `\n📣 New rules: each ⭐ now adds ${STAR_PERCENT}% production (×${fmt(starMult(g))} in all) and eras take longer.` : '');
 }
 
 export const mutatorList = (g: Guild) => g.mutators.map((i) => `${MUTATORS[i].emoji} **${MUTATORS[i].name}** (${MUTATORS[i].effect})`).join(' · ');
