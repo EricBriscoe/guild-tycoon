@@ -145,7 +145,9 @@ test('actions reach the market without giving its plans away on screen', (t) => 
   const { open, edit, db } = setup();
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 30, 12) });
   act(open(), 'a', 'nav:home');
+  assert.match(act(open(), 'a', 'nav:stonks'), /isn't open yet/);
   edit('players', 'a', { coins: 1e4 });
+  edit('guild', 1, { stock: { shares: 1100, earnings: 5000 } });
   const screens = ['act:work', 'act:work', 'act:daily', 'act:stonk:buy:25', 'nav:stonks'].map((id) => {
     t.mock.timers.tick(2000);
     return act(open(), 'a', id);

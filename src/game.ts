@@ -180,8 +180,10 @@ const TICKS_PER_YEAR = (YEAR_HOURS * 3_600_000) / STOCK_TICK_MS;
 const PE = 22;
 /** Share of earnings paid out as dividends: about a 1.8% yield at the average P/E. */
 const PAYOUT = 0.4;
-/** Yearly earnings the company is worth at listing, and never less. */
+/** Yearly earnings the company is worth, and never less. */
 const MIN_EARNINGS = 5_000;
+/** $MEME lists once reported earnings reach this share of production: until then growth would make every buyer rich. */
+const SETTLED = 0.85;
 /** Ticks for the price to catch up with production, so nobody can front-run a new era. */
 const EARNINGS_TICKS = 16;
 /** Ticks over which one-off income is reported, so a daily bonus or boss can't pump the price. */
@@ -661,18 +663,19 @@ export function tickStock(g: Guild, now: number, rand: () => number): string | u
   const { stock } = g;
   const target = Math.floor(now / STOCK_TICK_MS);
   const production = g.rate * baseMultiplier(g) * YEAR_HOURS * 3600; // the money printer doesn't count
-  if (!stock.shares) {
-    // List at the current price, however much the guild already earns.
-    const earnings = Math.max(MIN_EARNINGS, production);
-    Object.assign(stock, { earnings, pe: PE, shares: (earnings * PE) / stock.price, split: 1 });
-  }
-  if (!stock.tick) stock.tick = target - STOCK_HISTORY; // a new listing starts with a full chart
+  if (!stock.tick) stock.tick = target;
   const { split } = stock;
   let news: string | undefined;
   for (let n = Math.max(stock.tick + 1, target - 500); n <= target; n++) {
     const reported = g.unreported / REPORTING_TICKS;
     g.unreported -= reported;
     stock.earnings = Math.max(MIN_EARNINGS, stock.earnings + (production + reported * TICKS_PER_YEAR - stock.earnings) / EARNINGS_TICKS);
+    if (!stock.shares) {
+      g.market.heard = {};
+      if (production < MIN_EARNINGS || stock.earnings < SETTLED * production) continue;
+      stock.shares = (stock.earnings * PE) / stock.price;
+      news = `🔔 **$MEME is open for trading** at ${fmt(stock.price)}.`;
+    }
     const step = stepMarket(g.market, stock.pe, stock.price / stock.split, new Date(n * STOCK_TICK_MS).getUTCHours(), rand);
     stock.pe = step.pe;
     stock.price = (stock.earnings * stock.pe) / stock.shares;
@@ -702,6 +705,7 @@ export function stockQuote(g: Guild) {
 
 /** Buy $MEME with a share of your coins, or sell a share of your bag. */
 export function trade(g: Guild, p: Player, side: string, percent: number): Result {
+  if (!g.stock.shares) return { notice: '📈 $MEME opens once the guild\'s earnings settle.' };
   const fraction = Math.min(1, Math.max(0, percent / 100));
   const { price } = g.stock;
   if (side === 'buy') {

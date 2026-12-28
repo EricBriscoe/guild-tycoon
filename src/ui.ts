@@ -91,7 +91,7 @@ function home({ g, p, userId, now }: Panel) {
       `**${rankName(p.lifetime)}**\n` +
       `🪙 **${fmt(p.coins)}** · +${fmt(p.rate * multiplier(g, now))}/s · ⚒️ ${fmt(workPower(g, p, now))} per swing\n` +
       `-# 🎰 Jackpot ${fmt(g.pot)} 🪙, drawn <t:${g.nextDraw / 1000}:R>${g.nextDraw >= g.seasonEnds ? ` and paid in Season ${g.season + 1} coins` : ''} · 🎟️ ${held} of ${ticketsSold(g)} tickets\n` +
-      `-# 📈 $MEME ${fmt(stockQuote(g).price)}\n` +
+      `-# 📈 $MEME ${g.stock.shares ? fmt(stockQuote(g).price) : 'not open yet'}\n` +
       `-# 🏅 ${badgeTiers(p)} (+${Math.round(badgeTiers(p) * BADGE_BONUS * 100)}% production) · next: ${badge(nextBadge(p))}`,
     ),
     section(
@@ -159,6 +159,7 @@ function guild({ g, p, members }: Panel) {
 }
 
 function stonks({ g, p }: Panel) {
+  if (!g.stock.shares) return [text("**📈 $MEME** isn't open yet. It lists each season once the guild's earnings settle, usually within a day.")];
   const { price, history } = g.stock;
   const previous = history.at(-2) ?? price;
   const low = Math.min(...history);
