@@ -95,6 +95,8 @@ export interface Player {
   /** $MEME shares held, and the coins paid for them. */
   shares: number;
   invested: number;
+  /** Price update of the last sale that counted toward the badge, so splitting one sale into many doesn't. */
+  soldTick: number;
   /** `guild.dividendIdx` when this player was last paid. */
   dividendIdx: number;
   /** Quantity selected on the Build tab. */
@@ -241,7 +243,7 @@ export const BADGES = {
   yolos: { emoji: '🎟️', name: 'Degen', counts: 'lottery tickets bought', base: 1 }, // the key predates the lottery
   rekt: { emoji: '💀', name: 'Rekt', counts: 'lottery draws lost', base: 1 },
   jackpots: { emoji: '🎰', name: 'Jackpot Hunter', counts: 'jackpots won', base: 1 },
-  trades: { emoji: '📈', name: 'Day Trader', counts: 'profitable $MEME sales', base: 1 },
+  trades: { emoji: '📈', name: 'Day Trader', counts: 'profitable $MEME sales, one per price update', base: 1 },
 };
 export type BadgeKey = keyof typeof BADGES;
 /** Production bonus per badge tier, forever. */
@@ -387,7 +389,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lost: 0, heistReadyAt: 0, shieldUntil: 0, robber: '', robbedAt: 0, shares: 0, invested: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
+    lost: 0, heistReadyAt: 0, shieldUntil: 0, robber: '', robbedAt: 0, shares: 0, invested: 0, soldTick: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
   };
 }
 
@@ -745,7 +747,10 @@ export function trade(g: Guild, p: Player, side: string, percent: number): Resul
   p.shares *= 1 - fraction;
   p.invested *= 1 - fraction;
   p.coins += proceeds;
-  if (profit > 0) count(p, 'trades');
+  if (profit > 0 && p.soldTick !== g.stock.tick) {
+    p.soldTick = g.stock.tick;
+    count(p, 'trades');
+  }
   return { notice: `${profit >= 0 ? '💰' : '🧻'} Sold for ${fmt(proceeds)} 🪙 (${profit >= 0 ? '+' : '−'}${fmt(Math.abs(profit))}).` };
 }
 

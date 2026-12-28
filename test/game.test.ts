@@ -313,6 +313,20 @@ test('$MEME trades convert at the current price', () => {
   assert.deepEqual([p.shares, p.invested], [0, 0]);
 });
 
+test('the Day Trader badge counts one profitable sale per price update', () => {
+  const { g, p } = listed(10);
+  p.stats.trades = 100;
+  trade(g, p, 'buy', 100);
+  trade(g, p, 'sell', 1);
+  assert.equal(p.stats.trades, 100); // no profit, so the next sale still counts
+  g.stock.price *= 2;
+  for (let i = 0; i < 5; i++) trade(g, p, 'sell', 50);
+  assert.equal(p.stats.trades, 101);
+  g.stock.tick++;
+  trade(g, p, 'sell', 50);
+  assert.equal(p.stats.trades, 102);
+});
+
 test('$MEME follows guild earnings at a market-like valuation, splits, and closes for the new season', () => {
   const { g } = listed(1);
   g.rate = 1e4;
