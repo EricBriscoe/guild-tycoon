@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work,
+  STAR_BONUS, autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
@@ -34,6 +34,8 @@ export interface GameResponse {
   response: object;
   publish?: Publish;
   crown?: Crown;
+  /** Read the channel's recent activity and report it to `hearChannel`. */
+  listen?: boolean;
 }
 
 /** A new guild's first season runs at least this long. */
@@ -45,6 +47,8 @@ const FEED_MS = 13 * 60_000;
 const FEED_LINES = 10;
 const CHANNEL_MESSAGE = 4;
 const UPDATE_MESSAGE = 7;
+/** The market's dice, which nobody can predict from earlier rolls. */
+const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 /** What happened since a returning player last played. */
 function welcomeBack(g: Guild, p: Player, away: { coins: number; run: number; seen: number }, now: number) {
@@ -81,13 +85,15 @@ export class GuildDO extends DurableObject<Env> {
     const seasonNews = this.endSeason(now);
     const crown = seasonNews ? { winner: g.champion || undefined, previous: previous !== g.champion ? previous || undefined : undefined } : undefined;
     const drawNews = drawLottery(g, now, Math.random());
-    const stockNews = tickStock(g, now);
+    const stockNews = tickStock(g, now, secureRandom);
+    const listen = g.market.listened < g.stock.tick;
+    g.market.listened = g.stock.tick;
     const escaped = tickBoss(g, now);
 
     const p = this.load(userId) ?? newPlayer(g);
     const away = { coins: p.coins, run: p.run, seen: p.seen };
     settle(g, p);
-    const stats = { ...p.stats };
+    const past = { stats: { ...p.stats }, shares: p.shares };
     const loot = collectLoot(g, p, userId);
     p.seen = now;
     const who = `<@${userId}>`;
@@ -102,7 +108,8 @@ export class GuildDO extends DurableObject<Env> {
       p.buyAmount = parseAmount(name);
     } else if (kind === 'drop') {
       const claim = claimDrop(g, p, Number(name), userId, now);
-      newBadges(g, p, stats, who); // the panel isn't open here, so only the rate changes
+      gossip(g, p, userId, past);
+      newBadges(g, p, past.stats, who); // the panel isn't open here, so only the rate changes
       let response: object = { type: CHANNEL_MESSAGE, data: { content: claim.notice, flags: EPHEMERAL } };
       if (claim.claimed) {
         // The button may sit on the live news message or on an older one that has since rotated out.
@@ -110,9 +117,9 @@ export class GuildDO extends DurableObject<Env> {
         if (live) g.feed.lines = [...g.feed.lines, claim.notice].slice(-FEED_LINES);
         response = { type: UPDATE_MESSAGE, data: renderFeed(live ? g.feed.lines : [claim.notice], 0) };
       }
-      const publish = this.publish([seasonNews, drawNews, ...this.eraNews(before)].filter((line) => line !== undefined), false, token, now);
+      const publish = this.publish([seasonNews, drawNews, ...this.eraNews(before), stockNews].filter((line) => line !== undefined), false, token, now);
       this.persist(userId, p);
-      return { response, publish, crown };
+      return { response, publish, crown, listen };
     } else if (kind === 'heist') {
       view = 'heist';
       const mark = target && target !== userId ? this.load(target) : undefined;
@@ -147,7 +154,8 @@ export class GuildDO extends DurableObject<Env> {
     }
 
     const draws = command === 'top' ? undefined : collectDraws(g, p, userId); // wait for a panel to show the result on
-    const badge = newBadges(g, p, stats, who);
+    gossip(g, p, userId, past);
+    const badge = newBadges(g, p, past.stats, who);
     const drop = rollDrop(g, userId, now, Math.random());
     const boss = rollBoss(g, now, Math.random());
     const news = [seasonNews, drawNews, result?.announce, badge?.announce, ...this.eraNews(before), stockNews, escaped, drop, boss].filter((line) => line !== undefined);
@@ -155,7 +163,7 @@ export class GuildDO extends DurableObject<Env> {
     this.persist(userId, p);
 
     if (command === 'top') {
-      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish, crown };
+      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish, crown, listen };
     }
     const data = renderPanel({
       view, g, p, userId, now, notice: [loot, draws, result?.notice ?? welcomeBack(g, p, away, now), badge?.notice].filter(Boolean).join('\n> ') || undefined,
@@ -163,7 +171,7 @@ export class GuildDO extends DurableObject<Env> {
       shame: view === 'top' ? this.shame() : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
     });
-    return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, publish, crown };
+    return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, publish, crown, listen };
   }
 
   /** Close the season once its week is up, crediting the champion's win. */
@@ -190,6 +198,12 @@ export class GuildDO extends DurableObject<Env> {
         return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, lost, shares, stats };
       });
     return { g, players };
+  }
+
+  /** Called by the Worker with how much each (unnamed) person said lately and how many people reacted. */
+  hearChannel(messages: number[], reactors: number) {
+    Object.assign(this.g.market.heard, { chatter: messages, reactions: Array(reactors).fill(1) });
+    this.saveGuild();
   }
 
   /** Called by the Worker after it posts a new news message. */

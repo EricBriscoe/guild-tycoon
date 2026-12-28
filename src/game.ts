@@ -3,6 +3,8 @@
 // Production is accounted lazily with a guild-wide index: `guild.idx` is the
 // integral of the guild multiplier over time, so a player who last settled at
 // `player.idx` has earned `player.rate * (guild.idx - player.idx)` since.
+import { freshMarket, hear, stepMarket } from './market.ts';
+import type { Market } from './market.ts';
 
 export interface Guild {
   era: number;
@@ -35,10 +37,12 @@ export interface Guild {
   dropClaims: string[];
   /** When the next stimulus check is due, or 0 if unscheduled. */
   nextDrop: number;
-  /** Seeds this guild's $MEME price history. */
+  /** Seeds this guild's mutator rotation. */
   seed: number;
   /** `price` and `shares` ignore splits; `split` only scales what players see. `earnings` is per fiscal year. */
   stock: { price: number; tick: number; history: number[]; earnings: number; pe: number; shares: number; split: number };
+  /** Hidden from players: what moves the P/E next. */
+  market: Market;
   /** Coins from actions that $MEME hasn't reported as earnings yet. */
   unreported: number;
   /** Dividends paid per share so far, like `idx` for production. */
@@ -169,15 +173,11 @@ export const STOCK_TICK_MS = 15 * 60_000;
 export const STOCK_HISTORY = 24;
 /**
  * $MEME is stock in the guild itself, on fast-forward: two hours is a fiscal year.
- * Its price is the guild's earnings times a P/E that wanders around the market's average.
+ * Its price is the guild's earnings times a P/E that follows the market's moods.
  */
 export const YEAR_HOURS = 2;
 const TICKS_PER_YEAR = (YEAR_HOURS * 3_600_000) / STOCK_TICK_MS;
 const PE = 22;
-const PE_REVERSION = 0.003;
-const PE_NOISE = 0.048;
-const CRASH_CHANCE = 0.002;
-const CRASH = 0.16;
 /** Share of earnings paid out as dividends: about a 1.8% yield at the average P/E. */
 const PAYOUT = 0.4;
 /** Yearly earnings the company is worth at listing, and never less. */
@@ -355,7 +355,7 @@ export function newGuild(now: number): Guild {
     era: 1, progress: 0, stars: 0, record: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, lifetime: 0, pot: 0, tickets: {}, nextDraw: 0, draws: {},
     drop: 0, dropBy: '', dropClaims: [], nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '', mutators: [],
-    seed: Math.floor(Math.random() * 2 ** 32), stock: freshStock(), unreported: 0, dividendIdx: 0,
+    seed: Math.floor(Math.random() * 2 ** 32), stock: freshStock(), market: freshMarket(), unreported: 0, dividendIdx: 0,
     feed: { token: '', id: '', at: 0, lines: [] },
   };
 }
@@ -554,7 +554,7 @@ export function endSeason(g: Guild, now: number, podium: { id: string; score: nu
   const record = g.era > g.record;
   const season = g.season + 1;
   Object.assign(g, {
-    stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), stock: freshStock(), unreported: 0, boss: null, loot: {},
+    stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), stock: freshStock(), market: freshMarket(), unreported: 0, boss: null, loot: {},
     season, seasonEnds: nextSeasonEnd(now), mutators: rollMutators(g.seed, season),
   });
   g.pot = carryOver(g, g.pot);
@@ -648,7 +648,7 @@ export function collectLoot(g: Guild, p: Player, userId: string): string | undef
   return `⚔️ Boss loot: **+${fmt(amount)} 🪙**`;
 }
 
-/** Deterministic uniform [0, 1) noise, so price history never has to be stored or ticked in the background. */
+/** Deterministic uniform [0, 1) noise. */
 function noise(seed: number, n: number) {
   let x = (seed ^ Math.imul(n, 0x9e3779b1)) >>> 0;
   x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
@@ -656,8 +656,8 @@ function noise(seed: number, n: number) {
   return ((x ^ (x >>> 16)) >>> 0) / 2 ** 32;
 }
 
-/** Advance $MEME to `now`. Returns news when it splits or just crashed. */
-export function tickStock(g: Guild, now: number): string | undefined {
+/** Advance $MEME to `now`. Returns news when its mood changes or it splits. */
+export function tickStock(g: Guild, now: number, rand: () => number): string | undefined {
   const { stock } = g;
   const target = Math.floor(now / STOCK_TICK_MS);
   const production = g.rate * baseMultiplier(g) * YEAR_HOURS * 3600; // the money printer doesn't count
@@ -673,18 +673,25 @@ export function tickStock(g: Guild, now: number): string | undefined {
     const reported = g.unreported / REPORTING_TICKS;
     g.unreported -= reported;
     stock.earnings = Math.max(MIN_EARNINGS, stock.earnings + (production + reported * TICKS_PER_YEAR - stock.earnings) / EARNINGS_TICKS);
-    const u = noise(g.seed, 2 * n);
-    const crash = u < CRASH_CHANCE;
-    stock.pe *= Math.exp(PE_REVERSION * Math.log(PE / stock.pe) + (crash ? -CRASH : PE_NOISE * (u + noise(g.seed, 2 * n + 1) - 1)));
+    const step = stepMarket(g.market, stock.pe, stock.price / stock.split, new Date(n * STOCK_TICK_MS).getUTCHours(), rand);
+    stock.pe = step.pe;
     stock.price = (stock.earnings * stock.pe) / stock.shares;
     stock.history = [...stock.history, stock.price].slice(-STOCK_HISTORY);
     g.dividendIdx += (stock.earnings * PAYOUT * mods(g).stock) / TICKS_PER_YEAR / stock.shares;
     while (stock.price / stock.split >= SPLIT_PRICE) stock.split *= 10;
-    if (n === target && crash) news = `📉 **$MEME just crashed** to ${fmt(stockQuote(g).price)}. ${EMOJI.lost}`;
+    if (step.news) news = `${step.news} Now ${fmt(stockQuote(g).price)}.`;
   }
   stock.tick = target;
-  if (stock.split > split) news = `✂️ **$MEME split ${fmt(stock.split / split)}-for-1**, now ${fmt(stockQuote(g).price)}.`;
-  return news;
+  const splitNews = stock.split > split ? `✂️ **$MEME split ${fmt(stock.split / split)}-for-1**, now ${fmt(stockQuote(g).price)}.` : undefined;
+  return [news, splitNews].filter(Boolean).join('\n') || undefined;
+}
+
+/** Let the market hear what a player just did, given their stats and shares from before. */
+export function gossip(g: Guild, p: Player, userId: string, before: Pick<Player, 'stats' | 'shares'>) {
+  for (const key of Object.keys(BADGES) as BadgeKey[]) {
+    if ((p.stats[key] ?? 0) > (before.stats[key] ?? 0)) hear(g.market, key, userId);
+  }
+  if (p.shares !== before.shares) hear(g.market, p.shares > before.shares ? 'buys' : 'sells', userId);
 }
 
 /** What a stock page shows: split-adjusted price and earnings per share, P/E, market cap and dividend yield per fiscal year. */

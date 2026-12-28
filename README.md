@@ -21,9 +21,12 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   last draw pays out in the new season. The season's biggest losers make the
   hall of shame.
 - Invest in **$MEME**, stock in the guild itself. Its price is the guild's earnings times a market-like
-  P/E, so it grows at the pace of the game, crashes now and then, and splits 10-for-1 whenever a share
-  hits 1,000. A fiscal year lasts two hours and pays about a 1.8% dividend, which counts as earnings.
-  It relists at 100 each season.
+  P/E, so it grows at the pace of the game, and splits 10-for-1 whenever a share hits 1,000. A fiscal
+  year lasts two hours and pays about a 1.8% dividend, which counts as earnings. It relists at 100 each
+  season.
+- $MEME has **moods**: calm, bubbles that can pop at any moment, hangovers and recoveries. What people do
+  in the game, and how busy the channel is, sways it. How is different in every server and keeps
+  changing, so theories hold for a while and then cost you. The news has opinions, not all of them right.
 - Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail.
 - While people are playing, a **stimulus check** drops in the channel every few hours. For ten
   minutes every member except whoever triggered it can grab one, worth ten minutes of the whole
@@ -52,7 +55,7 @@ npm run typecheck
 npm run dev         # local Worker
 ```
 
-Game rules live in `src/game.ts` (pure functions), rendering in `src/ui.ts`, per-server state in
+Game rules live in `src/game.ts` and $MEME's moods in `src/market.ts` (pure functions), rendering in `src/ui.ts`, per-server state in
 `src/guild.ts`, and the HTTP entry point in `src/index.ts`.
 
 ## Deploying
@@ -64,3 +67,8 @@ Game rules live in `src/game.ts` (pure functions), rendering in `src/ui.ts`, per
    environment: `npm run register`.
 4. Give the Worker the bot token (`npx wrangler secret put DISCORD_TOKEN`) and the bot the
    **Manage Roles** permission, so it can hand out the season champion role.
+
+If the bot has **View Channel** and **Read Message History** where people play, $MEME also hears how busy
+that channel is. At most every 15 minutes, while someone is playing, the Worker reads its recent messages
+and keeps two things until the next price move: how many messages each person sent, without names, and
+how many people reacted. No message text is stored. Without those permissions only the game's own actions count.

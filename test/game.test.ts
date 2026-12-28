@@ -6,6 +6,13 @@ import {
 } from '../src/game.ts';
 import type { Guild, Player } from '../src/game.ts';
 
+/** Repeatable rolls. */
+const dice = (seed = 1234) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+  return ((x ^ (x >>> 14)) >>> 0) / 2 ** 32;
+};
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
 
 function setup(coins = 0) {
@@ -231,17 +238,10 @@ test('seasons deal every mutator once before any repeats, and mutators change th
   assert.equal(mods(g).work, 0.5);
 });
 
-test('$MEME is deterministic, and trades convert at the current price', () => {
+test('$MEME trades convert at the current price', () => {
   const { g, p } = setup(1000);
-  g.seed = 1234;
-  tickStock(g, 15 * 60_000 * 1000);
-  tickStock(g, 15 * 60_000 * 1400);
+  tickStock(g, 15 * 60_000 * 1000, dice());
   assert.equal(g.stock.history.length, 24);
-  const again = { ...newGuild(0), seed: 1234 };
-  tickStock(again, 15 * 60_000 * 1000);
-  tickStock(again, 15 * 60_000 * 1400);
-  assert.equal(again.stock.price, g.stock.price); // deterministic per seed
-
   trade(g, p, 'buy', 50);
   near(p.shares * g.stock.price, 500);
   g.stock.price *= 2;
@@ -254,10 +254,10 @@ test('$MEME follows guild earnings at a market-like valuation, splits, and relis
   const day = 96 * 15 * 60_000;
   const { g } = setup();
   Object.assign(g, { seed: 1234, rate: 1 });
-  tickStock(g, 100 * day);
+  tickStock(g, 100 * day, dice());
   near(stockQuote(g).price, g.stock.price);
   g.rate = 1e4;
-  tickStock(g, 101 * day);
+  tickStock(g, 101 * day, dice());
   const { price, eps, pe, cap, yield: dividend } = stockQuote(g);
   near(price, eps * pe);
   assert.ok(Math.abs(cap / pe / (1e4 * 7200) - 1) < 0.01); // earnings caught up with two hours of production
@@ -265,7 +265,7 @@ test('$MEME follows guild earnings at a market-like valuation, splits, and relis
   near(dividend, 0.4 / pe);
   assert.ok(g.stock.split > 1 && price < 1000);
   endSeason(g, 101 * day, []);
-  tickStock(g, 101 * day);
+  tickStock(g, 101 * day, dice());
   assert.ok(stockQuote(g).price > 50 && stockQuote(g).price < 200);
 });
 
@@ -273,9 +273,9 @@ test('$MEME reports one-off income slowly, and ignores the money printer', () =>
   const after = (change: (g: Guild, p: Player) => void) => {
     const { g, p } = setup();
     Object.assign(g, { seed: 1234, rate: 10 });
-    tickStock(g, 15 * 60_000 * 1000);
+    tickStock(g, 15 * 60_000 * 1000, dice());
     change(g, p);
-    tickStock(g, 15 * 60_000 * 1001);
+    tickStock(g, 15 * 60_000 * 1001, dice());
     return g.stock.price;
   };
   const base = after(() => {});
@@ -296,7 +296,7 @@ test('$MEME dividends count as earnings once, but not as company earnings', () =
 test('$MEME saved before it had earnings relists at its old price', () => {
   const { g } = setup();
   Object.assign(g, { seed: 1234, rate: 1e9, stock: { price: 340, tick: 1000, history: [340] } });
-  tickStock(g, 15 * 60_000 * 1001);
+  tickStock(g, 15 * 60_000 * 1001, dice());
   assert.ok(Math.abs(g.stock.price / 340 - 1) < 0.2);
 });
 

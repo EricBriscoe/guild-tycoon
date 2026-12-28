@@ -11,6 +11,7 @@ registerHooks({
     : next(specifier, context),
 });
 const { GuildDO } = await import('../src/guild.ts');
+const { default: worker } = await import('../src/index.ts');
 
 function setup() {
   const db = new DatabaseSync(':memory:');
@@ -122,4 +123,76 @@ test('a jackpot left over from an old season is cut to an hour of guild income',
   act(open(), 'a', 'nav:home');
   edit('guild', 1, { pot: 1e19, nextDraw: null });
   assert.match(act(open(), 'a', 'nav:home'), /Jackpot 7.2K 🪙/);
+});
+
+test('$MEME bought before it had moods keeps its value, and moves on from there', (t) => {
+  const { open, edit, player, db } = setup();
+  const now = Date.UTC(2026, 11, 30, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  act(open(), 'a', 'nav:home');
+  edit('players', 'a', { shares: 7, invested: 900 });
+  const tick = now / 900_000;
+  edit('guild', 1, { market: null, stock: { price: 340, tick, history: [340], earnings: 1e6, pe: 34, shares: 1e5, split: 10 } });
+  assert.match(act(open(), 'a', 'nav:stonks'), /Bag 🪙 \*\*2\.38K\*\*/);
+  t.mock.timers.setTime(now + 900_000);
+  act(open(), 'a', 'nav:stonks');
+  const { stock } = JSON.parse(db.prepare('SELECT data FROM guild').get()!.data as string);
+  assert.ok(stock.price > 200 && stock.price < 450);
+  assert.deepEqual([player('a').shares, stock.shares, stock.split], [7, 1e5, 10]);
+});
+
+test('actions reach the market without giving its plans away on screen', (t) => {
+  const { open, edit, db } = setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 30, 12) });
+  act(open(), 'a', 'nav:home');
+  edit('players', 'a', { coins: 1e4 });
+  const screens = ['act:work', 'act:work', 'act:daily', 'act:stonk:buy:25', 'nav:stonks'].map((id) => {
+    t.mock.timers.tick(2000);
+    return act(open(), 'a', id);
+  });
+  const { market } = JSON.parse(db.prepare('SELECT data FROM guild').get()!.data as string);
+  assert.deepEqual(market.heard, { work: { a: 2 }, dailies: { a: 1 }, buys: { a: 1 } });
+  assert.doesNotMatch(screens.join(), /wiring|omens|"lean"|hangover/);
+});
+
+test('the Worker reads the channel once per tick, where it may, and keeps only counts', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 30, 12) });
+  const { open, db } = setup();
+  const keys = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
+  const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey) as ArrayBuffer).toString('hex');
+  const reads: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (!url.includes('/channels/')) return Response.json({ id: 'news' });
+    reads.push(url);
+    const said = (id: string, extra = {}) => ({ author: { id }, content: 'secret plans', ...extra });
+    return Response.json([said('ann'), said('ann'), said('bob', { reactions: [{ count: 3 }, { count: 1 }] }), said('robot', { author: { id: 'robot', bot: true } })]);
+  });
+  (globalThis as { scheduler?: object }).scheduler = { wait: async () => {} };
+  const visit = async (app_permissions: bigint) => {
+    const body = JSON.stringify({
+      type: 2, guild_id: '1', channel_id: '55', app_permissions: String(app_permissions), token: 't', application_id: '9',
+      member: { user: { id: 'ann' } }, data: { name: 'tycoon' },
+    });
+    const signature = Buffer.from(await crypto.subtle.sign('Ed25519', keys.privateKey, new TextEncoder().encode(`0${body}`))).toString('hex');
+    const pending: Promise<unknown>[] = [];
+    const guild = open();
+    const res = await worker.fetch!(
+      new Request('https://game', { method: 'POST', body, headers: { 'x-signature-ed25519': signature, 'x-signature-timestamp': '0' } }) as never,
+      { DISCORD_PUBLIC_KEY: publicKey, DISCORD_TOKEN: 'x', GUILD: { idFromName: () => 0, get: () => guild } } as never,
+      { waitUntil: (p: Promise<unknown>) => pending.push(p) } as never,
+    );
+    assert.equal(res.status, 200);
+    await Promise.all(pending);
+  };
+  const both = (1n << 10n) | (1n << 16n);
+  await visit(both);
+  await visit(both);
+  assert.equal(reads.length, 1);
+  assert.match(reads[0], /channels\/55\/messages\?limit=100&after=\d{18,}$/);
+  const saved = db.prepare('SELECT data FROM guild').get()!.data as string;
+  assert.deepEqual(JSON.parse(saved).market.heard, { chatter: [2, 1], reactions: [1, 1, 1] });
+  assert.doesNotMatch(saved, /secret|bob/);
+  t.mock.timers.tick(900_000);
+  await visit(1n << 10n); // may not read history here
+  assert.equal(reads.length, 1);
 });
