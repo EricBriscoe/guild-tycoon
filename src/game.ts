@@ -339,7 +339,7 @@ export const rulesNotice = (g: Guild) =>
  * spread over the eras instead of the opening burst clearing most of them.
  */
 export const eraGoal = (g: Guild) =>
-  oldRules(g) ? 1e6 * 100 ** (g.era - 1) : Math.min(1e6 * 1.26 ** g.stars * 100 ** (g.era - 1), 1e11 * 14 ** (g.era - 1));
+  oldRules(g) ? 1e6 * 100 ** (g.era - 1) : Math.min(1e6 * 1.26 ** g.stars * 100 ** (g.era - 1), 1e10 * 18 ** (g.era - 1));
 /** Seasons bank ⭐ for getting within one era of the guild record, and more for each era past it. */
 export const starFloor = (g: Guild) => Math.max(STAR_ERA, g.record - 1);
 export const starsFor = (g: Guild) => (g.era < starFloor(g) ? 0 : STARS_PER_ERA * (g.era - starFloor(g) + 1));

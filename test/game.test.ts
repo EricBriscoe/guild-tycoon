@@ -229,9 +229,9 @@ test('suggested marks are ranked by haul, nudged by grudges and the lead, and re
 test('stars add 7% each and raise the goals, from low for a new guild up to a flatter curve', () => {
   const { g } = setup();
   const goals = (stars: number) => [1, 2, 8].map((era) => eraGoal({ ...g, stars, era }));
-  assert.deepEqual(goals(0), [1e6, 1e8, 1e11 * 14 ** 7]);
+  assert.deepEqual(goals(0), [1e6, 1e8, 1e10 * 18 ** 7]);
   assert.deepEqual(goals(50), goals(500));
-  near(goals(50)[0], 1e11);
+  near(goals(50)[0], 1e10);
   near(starMult({ ...g, stars: 50 }), 4.5);
 });
 
@@ -243,7 +243,7 @@ test('the season under way when the rules change keeps the old ones until it end
   near(starMult(g), 1.07 ** 50);
   const news = endSeason(g, end, []);
   assert.match(news, /\+5 ⭐[\s\S]*each ⭐ now adds 7% production \(×4\.9 in all\)/);
-  near(eraGoal(g), 1e11);
+  near(eraGoal(g), 1e10);
   near(starMult(g), 4.85);
   assert.doesNotMatch(endSeason(g, end + 7 * 86_400_000, []), /New rules/);
 });
