@@ -5,6 +5,7 @@
 // what it's worth on average, and even a player who knew them all could only trade on the pull back to
 // ANCHOR. Rolls come from the caller at the moment they matter: nothing stored gives the future away.
 import type { BadgeKey } from './game.ts';
+import { WORDS } from './words.ts';
 
 /** What the market listens to, as the tabloids put it. What each one does is drawn per server and redrawn at random. */
 export const SIGNALS: Record<BadgeKey | 'buys' | 'sells' | 'chatter' | 'reactions', string> = {
@@ -34,6 +35,8 @@ export interface Market {
   /** How loud each signal has been lately; only more than that moves the market. */
   usual: Partial<Record<Signal, number>>;
   omens: Omen[];
+  /** An omen that waits for someone in the channel to say a word. Only whether it was said is kept. */
+  password?: { word: string; sleep: number; said: boolean };
   /** Tick the channel was last read in. */
   listened: number;
 }
@@ -63,6 +66,9 @@ export function hear(m: Market, signal: Signal, who: string) {
   heard[who] = (heard[who] ?? 0) + 1;
 }
 
+/** The word to listen for in the channel, if the market is waiting on one. */
+export const listeningFor = ({ password }: Market) => (password && !password.sleep ? password.word : undefined);
+
 const pick = <T>(from: readonly T[], rand: Rand) => from[Math.floor(rand() * from.length)];
 const clamp = (x: number) => Math.max(-1, Math.min(1, x));
 
@@ -81,8 +87,10 @@ function wire(rand: Rand) {
 }
 
 /** Omens sleep for a while first, so they can't be farmed. */
+const nap = (rand: Rand) => Math.floor(500 * rand());
+const drawPassword = (rand: Rand) => ({ word: pick(WORDS, rand), sleep: nap(rand), said: false });
 function drawOmen(rand: Rand): Omen {
-  const sleep = Math.floor(500 * rand());
+  const sleep = nap(rand);
   const kind = rand();
   if (kind < 0.3) return { sleep, number: pick(LUCKY, rand) };
   const signal = pick(KEYS, rand);
@@ -174,6 +182,12 @@ function tickOmens(m: Market, price: number, hour: number, rand: Rand): string |
     }
     return drawOmen(rand);
   });
+  m.password ??= drawPassword(rand);
+  if (m.password.sleep) m.password.sleep--;
+  else if (m.password.said || rand() < REWIRE) {
+    if (m.password.said) news ??= pick(PASSWORD_LINES, rand);
+    m.password = drawPassword(rand);
+  }
   return news;
 }
 
@@ -223,4 +237,9 @@ const OMEN_LINES = [
   '🦆 **All the ducks left the pond at once.** Witnesses mention #.',
   '🕰️ **Every clock in the guild stops.** Investigators look into #.',
   '🐙 **Octopus that called the last crash picks a new box** after #.',
+];
+const PASSWORD_LINES = [
+  '🤫 **Somebody said the magic word.** Nobody will say which.',
+  '🦜 **Trading floor parrot repeats something it overheard.** Brokers go pale.',
+  '📻 **Strange broadcast interrupts the market report.** It was one word.',
 ];

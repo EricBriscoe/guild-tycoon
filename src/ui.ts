@@ -175,7 +175,7 @@ function stonks({ g, p }: Panel) {
     text(
       `Wallet 🪙 **${fmt(p.coins)}** · Bag 🪙 **${fmt(bag)}**` +
       (p.invested >= 1 ? ` (${change(bag, p.invested)})` : '') +
-      `\n-# 💵 +${fmt((bag * quote.yield) / YEAR_HOURS)}/h dividends`,
+      `\n-# 💵 +${fmt((bag * quote.yield) / YEAR_HOURS)}/h dividends\n-# 👂 $MEME reacts to the game, to how busy this channel is, and now and then to a word. It keeps no messages.`,
     ),
     row(
       button('act:stonk:buy:25', 'Buy 25%', Style.Success, p.coins < 4),

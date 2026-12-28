@@ -67,20 +67,32 @@ async function crown(guildId: string, botToken: string, { winner, previous }: Cr
 /** What reading a channel's history takes: View Channel and Read Message History. */
 const CAN_READ = (1n << 10n) | (1n << 16n);
 const LISTEN_MS = 15 * 60_000;
+/** Longer messages, and more than a few from one person, don't count for the word, so reciting lists is no use. */
+const WORD_LENGTH = 200;
+const WORD_MESSAGES = 5;
 
-/** Let $MEME hear how busy the channel is. Only counts leave this function: no text, no names. */
-async function eavesdrop(guild: DurableObjectStub<GuildDO>, botToken: string, channelId: string) {
+/**
+ * Let $MEME hear how busy the channel is, and whether anyone said the word it's waiting for. Only that
+ * leaves this function: no text, no names. Discord sends empty text unless the bot has Message Content.
+ */
+async function eavesdrop(guild: DurableObjectStub<GuildDO>, botToken: string, channelId: string, word?: string) {
   const after = BigInt(Date.now() - LISTEN_MS - 1_420_070_400_000) << 22n; // a message id from back then
   const res = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages?limit=100&after=${after}`, {
     headers: { authorization: `Bot ${botToken}` },
   });
   if (!res.ok) return console.warn('channel not read', res.status);
-  const messages = (await res.json()) as { author: { id: string; bot?: boolean }; reactions?: { count: number }[] }[];
+  const messages = (await res.json()) as { author: { id: string; bot?: boolean }; content: string; reactions?: { count: number }[] }[];
   const said = new Map<string, number>();
-  for (const { author } of messages) if (!author.bot) said.set(author.id, (said.get(author.id) ?? 0) + 1);
+  let found = false;
+  for (const { author, content } of messages) {
+    if (author.bot) continue;
+    const count = (said.get(author.id) ?? 0) + 1;
+    said.set(author.id, count);
+    if (word && count <= WORD_MESSAGES && content.length <= WORD_LENGTH) found ||= content.toLowerCase().split(/[^a-z]+/).includes(word);
+  }
   // Each emoji counts a person once, so the most-used one is how many people reacted at least.
   const reactors = Math.max(0, ...messages.flatMap(({ reactions = [] }) => reactions.map(({ count }) => count)));
-  await guild.hearChannel([...said.values()], reactors);
+  await guild.hearChannel([...said.values()], reactors, found ? word : undefined);
 }
 
 export default {
@@ -113,7 +125,7 @@ export default {
     console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, news: publish ? (publish.edit ? 'edit' : 'post') : undefined }));
     if (publish) ctx.waitUntil(deliver(guild, interaction.application_id, interaction.token, publish));
     if (champion) ctx.waitUntil(crown(interaction.guild_id, env.DISCORD_TOKEN, champion));
-    if (listen && (BigInt(interaction.app_permissions) & CAN_READ) === CAN_READ) ctx.waitUntil(eavesdrop(guild, env.DISCORD_TOKEN, interaction.channel_id));
+    if (listen && (BigInt(interaction.app_permissions) & CAN_READ) === CAN_READ) ctx.waitUntil(eavesdrop(guild, env.DISCORD_TOKEN, interaction.channel_id, listen.word));
     return Response.json(response);
   },
 } satisfies ExportedHandler<Env>;

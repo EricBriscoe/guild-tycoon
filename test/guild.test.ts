@@ -152,19 +152,20 @@ test('actions reach the market without giving its plans away on screen', (t) => 
   });
   const { market } = JSON.parse(db.prepare('SELECT data FROM guild').get()!.data as string);
   assert.deepEqual(market.heard, { work: { a: 2 }, dailies: { a: 1 }, buys: { a: 1 } });
-  assert.doesNotMatch(screens.join(), /wiring|omens|"lean"|hangover/);
+  assert.doesNotMatch(screens.join(), /wiring|omens|password|"lean"|hangover/);
 });
 
-test('the Worker reads the channel once per tick, where it may, and keeps only counts', async (t) => {
+test('the Worker reads the channel once per tick, where it may, and keeps only counts and whether the word was said', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 30, 12) });
-  const { open, db } = setup();
+  const { open, edit, db } = setup();
   const keys = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']) as CryptoKeyPair;
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey) as ArrayBuffer).toString('hex');
   const reads: string[] = [];
+  let text = 'secret plans';
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (!url.includes('/channels/')) return Response.json({ id: 'news' });
     reads.push(url);
-    const said = (id: string, extra = {}) => ({ author: { id }, content: 'secret plans', ...extra });
+    const said = (id: string, extra = {}) => ({ author: { id }, content: text, ...extra });
     return Response.json([said('ann'), said('ann'), said('bob', { reactions: [{ count: 3 }, { count: 1 }] }), said('robot', { author: { id: 'robot', bot: true } })]);
   });
   (globalThis as { scheduler?: object }).scheduler = { wait: async () => {} };
@@ -192,6 +193,20 @@ test('the Worker reads the channel once per tick, where it may, and keeps only c
   const saved = db.prepare('SELECT data FROM guild').get()!.data as string;
   assert.deepEqual(JSON.parse(saved).market.heard, { chatter: [2, 1], reactions: [1, 1, 1] });
   assert.doesNotMatch(saved, /secret|bob/);
+
+  const password = () => JSON.parse(db.prepare('SELECT data FROM guild').get()!.data as string).market.password;
+  const say = async (content: string) => {
+    text = content;
+    edit('guild', 1, { market: { password: { word: 'waffle', sleep: 0, said: false }, listened: 0 } });
+    await visit(both);
+    return password().said;
+  };
+  assert.equal(await say(''), false); // no Message Content
+  assert.equal(await say('waffles? wafflemaker'), false);
+  assert.equal(await say('waffle '.repeat(40)), false);
+  assert.equal(await say('My kingdom for a WAFFLE!'), true);
+  assert.doesNotMatch(db.prepare('SELECT data FROM guild').get()!.data as string, /kingdom|bob/);
+  reads.length = 1;
   t.mock.timers.tick(900_000);
   await visit(1n << 10n); // may not read history here
   assert.equal(reads.length, 1);

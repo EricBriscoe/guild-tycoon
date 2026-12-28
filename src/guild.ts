@@ -3,6 +3,7 @@ import {
   STAR_BONUS, autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
+import { listeningFor } from './market.ts';
 import { renderFeed, renderPanel, renderTop } from './ui.ts';
 import type { Amount, TopRow, View } from './ui.ts';
 
@@ -34,8 +35,8 @@ export interface GameResponse {
   response: object;
   publish?: Publish;
   crown?: Crown;
-  /** Read the channel's recent activity and report it to `hearChannel`. */
-  listen?: boolean;
+  /** Read the channel's recent activity, listening for a word if there is one, and report it to `hearChannel`. */
+  listen?: { word?: string };
 }
 
 /** A new guild's first season runs at least this long. */
@@ -86,7 +87,7 @@ export class GuildDO extends DurableObject<Env> {
     const crown = seasonNews ? { winner: g.champion || undefined, previous: previous !== g.champion ? previous || undefined : undefined } : undefined;
     const drawNews = drawLottery(g, now, Math.random());
     const stockNews = tickStock(g, now, secureRandom);
-    const listen = g.market.listened < g.stock.tick;
+    const listen = g.market.listened < g.stock.tick ? { word: listeningFor(g.market) } : undefined;
     g.market.listened = g.stock.tick;
     const escaped = tickBoss(g, now);
 
@@ -200,9 +201,11 @@ export class GuildDO extends DurableObject<Env> {
     return { g, players };
   }
 
-  /** Called by the Worker with how much each (unnamed) person said lately and how many people reacted. */
-  hearChannel(messages: number[], reactors: number) {
-    Object.assign(this.g.market.heard, { chatter: messages, reactions: Array(reactors).fill(1) });
+  /** Called by the Worker with how much each (unnamed) person said lately, how many people reacted, and the word if it was said. */
+  hearChannel(messages: number[], reactors: number, word?: string) {
+    const { heard, password } = this.g.market;
+    Object.assign(heard, { chatter: messages, reactions: Array(reactors).fill(1) });
+    if (password && word === password.word) password.said = true;
     this.saveGuild();
   }
 

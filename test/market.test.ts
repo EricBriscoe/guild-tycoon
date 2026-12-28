@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SIGNALS, SOLID, freshMarket, hear, pull, stepMarket } from '../src/market.ts';
+import { SIGNALS, SOLID, freshMarket, hear, listeningFor, pull, stepMarket } from '../src/market.ts';
 import type { Market, Signal } from '../src/market.ts';
+import { WORDS } from '../src/words.ts';
 
 const KEYS = Object.keys(SIGNALS) as Signal[];
 const dice = (seed: number) => () => {
@@ -94,4 +95,17 @@ test('what a signal does differs between servers and changes at irregular times'
   const [first, later] = [wiringOf(1, 1), wiringOf(1, 190)];
   const kept = KEYS.filter((key) => first[key]!.weight === later[key]!.weight).length;
   assert.ok(kept > 0 && kept < KEYS.length);
+});
+
+test('a secret word makes one odd headline that names nothing, then a new one sleeps', () => {
+  assert.ok(WORDS.length > 400 && new Set(WORDS).size === WORDS.length && WORDS.every((word) => /^[a-z]+$/.test(word)));
+  const rand = dice(5);
+  const m = { ...freshMarket(), password: { word: 'waffle', sleep: 0, said: false } };
+  assert.equal(listeningFor(m), 'waffle');
+  m.password.said = true;
+  const { news } = stepMarket(m, 22, 100.5, 0, rand);
+  assert.match(news!, /^(🤫|🦜|📻)/u);
+  assert.doesNotMatch(news!, /waffle/);
+  assert.ok(m.password.sleep > 0 && !m.password.said);
+  assert.equal(listeningFor(m), undefined);
 });

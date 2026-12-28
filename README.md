@@ -71,4 +71,9 @@ Game rules live in `src/game.ts` and $MEME's moods in `src/market.ts` (pure func
 If the bot has **View Channel** and **Read Message History** where people play, $MEME also hears how busy
 that channel is. At most every 15 minutes, while someone is playing, the Worker reads its recent messages
 and keeps two things until the next price move: how many messages each person sent, without names, and
-how many people reacted. No message text is stored. Without those permissions only the game's own actions count.
+how many people reacted. Without those permissions only the game's own actions count.
+
+With the **Message Content** intent on (Discord developer portal, Bot page), it also checks those messages
+for one secret everyday word, drawn per server and replaced once someone says it. The text is looked at
+in passing and dropped: it is never stored, logged or quoted, and nor is who wrote it. Without the intent
+Discord sends no text and this does nothing.
