@@ -87,6 +87,9 @@ export interface Player {
   lost: number;
   heistReadyAt: number;
   shieldUntil: number;
+  /** Mention of whoever last robbed this player, and when. */
+  robber: string;
+  robbedAt: number;
   /** $MEME shares held, and the coins paid for them. */
   shares: number;
   invested: number;
@@ -168,6 +171,10 @@ const TICKET_GROWTH = 1.25;
 const HEIST_COOLDOWN_MS = 30 * 60_000;
 const HEIST_SHIELD_MS = 3_600_000;
 const HEIST_CHANCE = 0.4;
+const MARKS = 5;
+/** A robbed mark sinks down the list, climbing back over this long so the same person isn't robbed all day. */
+const MARK_REST_MS = 86_400_000;
+const GRUDGE_MS = 3 * 86_400_000;
 const STOCK_BASE = 100;
 export const STOCK_TICK_MS = 15 * 60_000;
 export const STOCK_HISTORY = 24;
@@ -366,7 +373,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lost: 0, heistReadyAt: 0, shieldUntil: 0, shares: 0, invested: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
+    lost: 0, heistReadyAt: 0, shieldUntil: 0, robber: '', robbedAt: 0, shares: 0, invested: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
   };
 }
 
@@ -789,18 +796,37 @@ export function collectDraws(g: Guild, p: Player, userId: string): string | unde
 
 export const heistChance = (g: Guild) => HEIST_CHANCE * mods(g).heist;
 
+/** What robbing someone who holds `coins` pays, capped by the robber's own means so newcomers can't empty a whale. */
+const haul = (g: Guild, p: Player, coins: number) =>
+  Math.min(coins / 10, Math.max(100, p.coins, p.rate * baseMultiplier(g) * 3600)) * mods(g).heistLoot;
+
+export interface Mark { id: string; loot: number; grudge: boolean; leader: boolean }
+
+/** The most tempting players to rob right now, best first: the biggest haul, with a nudge for grudges and the season's leader. */
+export function pickMarks(g: Guild, p: Player, others: { id: string; player: Player }[], leader: string | undefined, now: number): Mark[] {
+  return others
+    .map(({ id, player: o }) => {
+      const coins = o.coins + o.rate * (g.idx - o.idx) + o.shares * (g.dividendIdx - o.dividendIdx); // what they'd hold once settled
+      const mark = { id, loot: haul(g, p, coins), grudge: p.robber === `<@${id}>` && now - p.robbedAt < GRUDGE_MS, leader: id === leader };
+      const rested = Math.min(1, (now - o.robbedAt) / MARK_REST_MS);
+      return { mark, open: o.run === g.ascensions && coins >= 100 && now >= o.shieldUntil, appeal: mark.loot * rested * (mark.grudge ? 1.5 : 1) * (mark.leader ? 1.25 : 1) };
+    })
+    .filter(({ open }) => open)
+    .sort((a, b) => b.appeal - a.appeal)
+    .slice(0, MARKS)
+    .map(({ mark }) => mark);
+}
+
 /** Rob another player: a win takes a tenth of their coins, getting caught pays them bail. */
 export function heist(g: Guild, p: Player, target: Player | undefined, now: number, roll: number, who: string, victim: string): Result {
   if (now < p.heistReadyAt) return { notice: `🥷 You're laying low, next heist <t:${Math.ceil(p.heistReadyAt / 1000)}:R>.` };
   if (!target || target.run !== g.ascensions || target.coins < 100) return { notice: `🥷 ${victim} has nothing worth stealing.` };
   if (now < target.shieldUntil) return { notice: `🚨 ${victim} is on high alert until <t:${Math.ceil(target.shieldUntil / 1000)}:t>.` };
   p.heistReadyAt = now + HEIST_COOLDOWN_MS;
-  const m = mods(g);
   if (roll < heistChance(g)) {
-    // Capped by the robber's own means so newcomers can't empty a whale.
-    const loot = Math.min(target.coins / 10, Math.max(100, p.coins, p.rate * baseMultiplier(g) * 3600)) * m.heistLoot;
+    const loot = haul(g, p, target.coins);
     target.coins -= loot;
-    target.shieldUntil = now + HEIST_SHIELD_MS;
+    Object.assign(target, { shieldUntil: now + HEIST_SHIELD_MS, robber: who, robbedAt: now });
     count(p, 'heists');
     p.coins += loot;
     return { notice: `🥷 Clean getaway: +${fmt(loot)} 🪙`, announce: `🥷 ${who} robbed ${victim} for **${fmt(loot)} 🪙**.` };

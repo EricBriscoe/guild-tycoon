@@ -27,7 +27,8 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
 - $MEME has **moods**: calm, bubbles that can pop at any moment, hangovers and recoveries. What people do
   in the game, and how busy the channel is, sways it. How is different in every server and keeps
   changing, so theories hold for a while and then cost you. The news has opinions, not all of them right.
-- Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail.
+- Pull a **heist** on another member: take a tenth of their coins, or get caught and pay them bail. The game
+  suggests the most tempting marks, with a nod to old grudges, and rests whoever was just robbed.
 - While people are playing, a **stimulus check** drops in the channel every few hours. For ten
   minutes every member except whoever triggered it can grab one, worth ten minutes of the whole
   guild's income.

@@ -213,3 +213,23 @@ test('the Worker reads the channel once per tick, where it may, and keeps only c
   await visit(1n << 10n); // may not read history here
   assert.equal(reads.length, 1);
 });
+
+test('the heist tab suggests marks to rob with one press, and remembers who did it', (t) => {
+  const { open, edit, player } = setup();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 16, 1) });
+  t.mock.method(Math, 'random', () => 0.1);
+  for (const id of ['1', '2', '3']) act(open(), id, 'nav:home');
+  edit('guild', 1, { mutators: [], boss: null });
+  edit('players', '1', { coins: 1000 });
+  edit('players', '2', { coins: 5000 });
+  const rows = (panel: string) => [...panel.matchAll(/"custom_id":"heist:(\w+)"/g)].map((m) => m[1]);
+  const tab = act(open(), '1', 'nav:heist');
+  assert.deepEqual(rows(tab), ['2']); // not themselves, nor anyone with nothing to take
+  assert.match(tab, /<@2> · \*\*500 🪙\*\* at stake/);
+  const after = act(open(), '1', 'heist:2');
+  assert.match(after, /Clean getaway: \+500/);
+  assert.deepEqual([player('1').coins, player('2').coins, player('2').robber], [1500, 4500, '<@1>']);
+  assert.deepEqual(rows(after), []); // on high alert now
+  assert.match(act(open(), '2', 'nav:heist'), /<@1> · .*robbed you <t:/);
+  assert.match(act(open(), '3', 'heist', { target: '1' }), /Clean getaway: \+100/); // the picker still works
+});

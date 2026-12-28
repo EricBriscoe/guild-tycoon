@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  STAR_BONUS, autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, rally, rollDrop, settle, tick, tickStock, trade, work,
+  STAR_BONUS, autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, pickMarks, rally, rollDrop, settle, tick, tickStock, trade, work,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { listeningFor } from './market.ts';
@@ -12,7 +12,7 @@ export interface GameRequest {
   /** Slash command name, or undefined for a component click. */
   command?: string;
   customId?: string;
-  /** User picked in the heist menu. */
+  /** User picked in the heist menu, for a mark who isn't on the list. */
   target?: string;
   /** This interaction's token, used to post or later edit the news message. */
   token: string;
@@ -123,12 +123,13 @@ export class GuildDO extends DurableObject<Env> {
       return { response, publish, crown, listen };
     } else if (kind === 'heist') {
       view = 'heist';
-      const mark = target && target !== userId ? this.load(target) : undefined;
+      target ??= name;
+      const mark = target !== userId ? this.load(target) : undefined;
       if (mark) settle(g, mark);
       result = target === userId
         ? { notice: "🥷 You can't rob yourself." }
         : heist(g, p, mark, now, Math.random(), who, `<@${target}>`);
-      if (mark) this.save(target!, mark);
+      if (mark) this.save(target, mark);
     } else if (kind === 'act') {
       if (name === 'work') {
         const before = p.coins;
@@ -170,6 +171,7 @@ export class GuildDO extends DurableObject<Env> {
       view, g, p, userId, now, notice: [loot, draws, result?.notice ?? welcomeBack(g, p, away, now), badge?.notice].filter(Boolean).join('\n> ') || undefined,
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
+      marks: view === 'heist' ? pickMarks(g, p, this.rivals(userId), this.top()[0]?.id, now) : [],
       members: view === 'guild' ? this.count('SELECT COUNT(*) AS n FROM players') : 0,
     });
     return { response: { type: command ? CHANNEL_MESSAGE : UPDATE_MESSAGE, data }, publish, crown, listen };
@@ -282,6 +284,12 @@ export class GuildDO extends DurableObject<Env> {
        ) ORDER BY score DESC, earned DESC LIMIT 10`,
       this.g.idx, this.g.ascensions, this.g.season,
     ).toArray();
+  }
+
+  /** Everyone else playing this season. */
+  private rivals(userId: string) {
+    return this.sql.exec<{ id: string }>('SELECT id FROM players WHERE run = ? AND id != ?', this.g.ascensions, userId).toArray()
+      .map(({ id }) => ({ id, player: this.load(id)! }));
   }
 
   private shame(): TopRow[] {

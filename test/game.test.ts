@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starsFor, tick, work, heist, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starsFor, tick, work, heist, pickMarks, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
 } from '../src/game.ts';
 import type { Guild, Player } from '../src/game.ts';
 
@@ -208,6 +208,22 @@ test('heists move a tenth of the loot or pay bail, with cooldown and shield', ()
   heist(g, p, other, 31 * 60_000, 0.99, 'a', 'c');
   assert.deepEqual([p.coins, other.coins], [1350, 1150]);
   assert.match(heist(g, other, undefined, 0, 0, 'c', 'd').notice, /nothing worth stealing/);
+});
+
+test('suggested marks are ranked by haul, nudged by grudges and the lead, and rest after being robbed', () => {
+  const { g, p } = setup(1e6);
+  const now = 10 * 86_400_000;
+  const other = (id: string, change: Partial<Player>) => ({ id, player: { ...newPlayer(g), ...change } });
+  const marks = (change: Partial<Player>, ...others: ReturnType<typeof other>[]) =>
+    pickMarks(g, Object.assign(p, change), others, 'leader', now).map(({ id }) => id);
+  g.idx = 100;
+  const rich = other('rich', { coins: 5000 });
+  const idle = other('idle', { coins: 0, rate: 60, idx: 0 }); // 6000 waiting to be collected
+  assert.deepEqual(marks({}, rich, idle, other('broke', { coins: 50 }), other('old', { coins: 1e6, run: -1 }), other('shielded', { coins: 1e6, shieldUntil: now + 1 })), ['idle', 'rich']);
+  assert.deepEqual(marks({}, idle, other('leader', { coins: 5000 })), ['leader', 'idle']);
+  assert.deepEqual(marks({ robber: '<@rich>', robbedAt: now - 1000 }, idle, rich), ['rich', 'idle']);
+  assert.deepEqual(marks({ robber: '' }, other('robbed', { coins: 20_000, robbedAt: now - 2 * 3_600_000 }), rich), ['rich', 'robbed']);
+  assert.equal(marks({}, ...Array.from({ length: 9 }, (_, i) => other(String(i), { coins: 1000 }))).length, 5);
 });
 
 test('stimulus checks drop on a timer and everyone else can cash one while it is open', () => {

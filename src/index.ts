@@ -122,7 +122,7 @@ export default {
       messageId: interaction.message?.id,
     });
     // Usage log for tuning: which actions people actually use. No user ids.
-    console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, news: publish ? (publish.edit ? 'edit' : 'post') : undefined }));
+    console.log(JSON.stringify({ action: interaction.data.custom_id?.replace(/^heist:.*/, 'heist') ?? `/${interaction.data.name}`, news: publish ? (publish.edit ? 'edit' : 'post') : undefined }));
     if (publish) ctx.waitUntil(deliver(guild, interaction.application_id, interaction.token, publish));
     if (champion) ctx.waitUntil(crown(interaction.guild_id, env.DISCORD_TOKEN, champion));
     if (listen) {

@@ -3,7 +3,7 @@ import {
   AFFIXES, BADGES, contest, BADGE_BONUS, MUTATORS, STAR_BONUS, badgeName, badgeTier, badgeTiers, starFloor, dailyAmount, GENERATORS, PROJECTS, STOCK_HISTORY, STOCK_TICK_MS, eraGoal, eraName, fmt, genCost, genOutput, maxAffordable,
   heistChance, milestone, mods, multiplier, mutatorList, projectCost, rallyActive, rallyMult, rankName, starsFor, stockQuote, ticketCost, ticketsSold, maxTickets, toolCost, toolName, workPower, YEAR_HOURS,
 } from './game.ts';
-import type { BadgeKey, Guild, Player } from './game.ts';
+import type { BadgeKey, Guild, Mark, Player } from './game.ts';
 
 export type View = 'home' | 'build' | 'guild' | 'top' | 'heist' | 'stonks';
 export type Amount = Player['buyAmount'];
@@ -18,6 +18,8 @@ export interface Panel {
   top: TopRow[];
   /** This season's biggest gambling losers. */
   shame: TopRow[];
+  /** Suggested heist targets, best first. */
+  marks: Mark[];
   members: number;
 }
 
@@ -187,14 +189,19 @@ function stonks({ g, p }: Panel) {
   ];
 }
 
-function heist({ g, p, now }: Panel) {
+function heist({ g, p, now, marks }: Panel) {
+  const resting = now < p.heistReadyAt;
   return [
     text(
       `**🥷 Heist** · 🪙 **${fmt(p.coins)}**\n` +
       `${Math.round(heistChance(g) * 100)}% chance to take up to ${10 * mods(g).heistLoot}% of their coins. Get caught and you pay them 10% of yours, or ten minutes of income if that's more.` +
-      (now < p.heistReadyAt ? `\n-# Laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>` : ''),
+      (resting ? `\n-# Laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>` : ''),
     ),
-    row({ type: 5, custom_id: 'heist', placeholder: 'Pick your mark', disabled: now < p.heistReadyAt }),
+    ...marks.map(({ id, loot, grudge, leader }) => section(
+      [`<@${id}> · **${fmt(loot)} 🪙** at stake`, grudge && `😈 robbed you <t:${Math.floor(p.robbedAt / 1000)}:R>`, leader && '👑 leading the season'].filter(Boolean).join(' · '),
+      button(`heist:${id}`, '🥷 Rob', Style.Danger, resting),
+    )),
+    row({ type: 5, custom_id: 'heist', placeholder: marks.length ? 'Or pick somebody else' : 'Pick your mark', disabled: resting }),
   ];
 }
 
