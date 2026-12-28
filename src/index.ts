@@ -125,7 +125,10 @@ export default {
     console.log(JSON.stringify({ action: interaction.data.custom_id ?? `/${interaction.data.name}`, news: publish ? (publish.edit ? 'edit' : 'post') : undefined }));
     if (publish) ctx.waitUntil(deliver(guild, interaction.application_id, interaction.token, publish));
     if (champion) ctx.waitUntil(crown(interaction.guild_id, env.DISCORD_TOKEN, champion));
-    if (listen && (BigInt(interaction.app_permissions) & CAN_READ) === CAN_READ) ctx.waitUntil(eavesdrop(guild, env.DISCORD_TOKEN, interaction.channel_id, listen.word));
+    if (listen) {
+      if ((BigInt(interaction.app_permissions) & CAN_READ) === CAN_READ) ctx.waitUntil(eavesdrop(guild, env.DISCORD_TOKEN, interaction.channel_id, listen.word));
+      else console.warn('channel not readable', interaction.app_permissions);
+    }
     return Response.json(response);
   },
 } satisfies ExportedHandler<Env>;
