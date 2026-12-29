@@ -128,7 +128,7 @@ export class GuildDO extends DurableObject<Env> {
       if (mark) settle(g, mark);
       result = target === userId
         ? { notice: "🥷 You can't rob yourself." }
-        : heist(g, p, mark, now, Math.random(), who, `<@${target}>`);
+        : heist(g, p, mark, this.rivals(userId), now, Math.random(), who, `<@${target}>`);
       if (mark) this.save(target, mark);
     } else if (kind === 'act') {
       if (name === 'work') {

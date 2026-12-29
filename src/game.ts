@@ -175,10 +175,8 @@ const TICKET_GROWTH = 1.25;
 const HEIST_COOLDOWN_MS = 30 * 60_000;
 const HEIST_SHIELD_MS = 3_600_000;
 const HEIST_CHANCE = 0.4;
-/** Marks who haven't played lately are easier to rob, but a night's sleep is safe: the bonus grows between these two. */
-const HEIST_IDLE_BONUS = 0.2;
-const HEIST_IDLE_FROM_MS = 8 * 3_600_000;
-const HEIST_IDLE_FULL_MS = 24 * 3_600_000;
+/** Extra odds against whichever mark has been away longest. */
+const HEIST_AWAY_BONUS = 0.2;
 const MARKS = 5;
 /** A robbed mark sinks down the list, climbing back over this long so the same person isn't robbed all day. */
 const MARK_REST_MS = 86_400_000;
@@ -819,10 +817,21 @@ export function collectDraws(g: Guild, p: Player, userId: string): string | unde
   ].filter(Boolean).join(' ');
 }
 
-/** Odds against someone who played recently. What idleness adds stays out of every message, so nobody's habits show. */
+/** Odds against whoever played last. What being away adds stays out of every message, so nobody's habits show. */
 export const heistChance = (g: Guild) => HEIST_CHANCE * mods(g).heist;
-const idleBonus = (target: Player, now: number) =>
-  HEIST_IDLE_BONUS * Math.min(1, Math.max(0, (now - target.seen - HEIST_IDLE_FROM_MS) / (HEIST_IDLE_FULL_MS - HEIST_IDLE_FROM_MS)));
+
+export interface Rival { id: string; player: Player }
+
+/** What a player would hold once settled. */
+const wallet = (g: Guild, o: Player) => o.coins + o.rate * (g.idx - o.idx) + o.shares * (g.dividendIdx - o.dividendIdx);
+const worthRobbing = (g: Guild, o: Player) => o.run === g.ascensions && wallet(g, o) >= 100;
+
+/** Spread evenly by who played last, not by hours, so one long absence doesn't make everyone else safe. */
+function awayBonus(g: Guild, target: Player, others: Rival[]) {
+  const marks = others.filter(({ player }) => worthRobbing(g, player));
+  const fresher = marks.filter(({ player }) => player.seen > target.seen).length;
+  return HEIST_AWAY_BONUS * (marks.length > 1 ? fresher / (marks.length - 1) : 1);
+}
 
 /** What robbing someone who holds `coins` pays, capped by the robber's own means so newcomers can't empty a whale. */
 const haul = (g: Guild, p: Player, coins: number) =>
@@ -831,13 +840,12 @@ const haul = (g: Guild, p: Player, coins: number) =>
 export interface Mark { id: string; loot: number; grudge: boolean; leader: boolean }
 
 /** The most tempting players to rob right now, best first: the biggest haul, with a nudge for grudges and the season's leader. */
-export function pickMarks(g: Guild, p: Player, others: { id: string; player: Player }[], leader: string | undefined, now: number): Mark[] {
+export function pickMarks(g: Guild, p: Player, others: Rival[], leader: string | undefined, now: number): Mark[] {
   return others
     .map(({ id, player: o }) => {
-      const coins = o.coins + o.rate * (g.idx - o.idx) + o.shares * (g.dividendIdx - o.dividendIdx); // what they'd hold once settled
-      const mark = { id, loot: haul(g, p, coins), grudge: p.robber === `<@${id}>` && now - p.robbedAt < GRUDGE_MS, leader: id === leader };
+      const mark = { id, loot: haul(g, p, wallet(g, o)), grudge: p.robber === `<@${id}>` && now - p.robbedAt < GRUDGE_MS, leader: id === leader };
       const rested = Math.min(1, (now - o.robbedAt) / MARK_REST_MS);
-      return { mark, open: o.run === g.ascensions && coins >= 100 && now >= o.shieldUntil, appeal: mark.loot * rested * (mark.grudge ? 1.5 : 1) * (mark.leader ? 1.25 : 1) };
+      return { mark, open: worthRobbing(g, o) && now >= o.shieldUntil, appeal: mark.loot * rested * (mark.grudge ? 1.5 : 1) * (mark.leader ? 1.25 : 1) };
     })
     .filter(({ open }) => open)
     .sort((a, b) => b.appeal - a.appeal)
@@ -846,12 +854,12 @@ export function pickMarks(g: Guild, p: Player, others: { id: string; player: Pla
 }
 
 /** Rob another player: a win takes a tenth of their coins, getting caught pays them bail. */
-export function heist(g: Guild, p: Player, target: Player | undefined, now: number, roll: number, who: string, victim: string): Result {
+export function heist(g: Guild, p: Player, target: Player | undefined, others: Rival[], now: number, roll: number, who: string, victim: string): Result {
   if (now < p.heistReadyAt) return { notice: `🥷 You're laying low, next heist <t:${Math.ceil(p.heistReadyAt / 1000)}:R>.` };
-  if (!target || target.run !== g.ascensions || target.coins < 100) return { notice: `🥷 ${victim} has nothing worth stealing.` };
+  if (!target || !worthRobbing(g, target)) return { notice: `🥷 ${victim} has nothing worth stealing.` };
   if (now < target.shieldUntil) return { notice: `🚨 ${victim} is on high alert until <t:${Math.ceil(target.shieldUntil / 1000)}:t>.` };
   p.heistReadyAt = now + HEIST_COOLDOWN_MS;
-  if (roll < heistChance(g) + idleBonus(target, now)) {
+  if (roll < heistChance(g) + awayBonus(g, target, others)) {
     const loot = haul(g, p, target.coins);
     target.coins -= loot;
     Object.assign(target, { shieldUntil: now + HEIST_SHIELD_MS, robber: who, robbedAt: now });

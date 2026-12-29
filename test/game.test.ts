@@ -197,35 +197,39 @@ test("the jackpot, tickets and unclaimed winnings carry into a new season, cut t
   assert.deepEqual([g.pot, g.draws.a.won, g.tickets.b.count], [cap, cap, 1]);
 });
 
-test('marks are easier to rob the longer they have been away, whatever the week, and no message says so', () => {
-  const hour = 3_600_000;
-  const now = 1000 * hour;
-  const rob = (mutators: number[], away: number, roll: number) => {
+test('the mark away longest is easiest to rob and the rest rank behind them, whatever the week, and no message says so', () => {
+  const rob = (mutators: number[], target: string, roll: number, marks = ['new', 'mid', 'old']) => {
     const { g, p } = setup(1000);
     g.mutators = mutators;
-    return heist(g, p, { ...newPlayer(g), coins: 5000, seen: now - away * hour }, now, roll, 'a', 'b');
+    const all: Record<string, Partial<Player>> = {
+      new: { seen: 900 }, mid: { seen: 899 }, old: { seen: 100 },
+      broke: { seen: 50, coins: 0 }, gone: { seen: 10, run: g.ascensions - 1 }, // can't be robbed, so they don't take a place
+    };
+    const others = [...marks, 'broke', 'gone'].map((id) => ({ id, player: { ...newPlayer(g), coins: 5000, ...all[id] } }));
+    return heist(g, p, others.find(({ id }) => id === target)!.player, others, 1000, roll, 'a', 'b');
   };
   const week = (name: string) => [MUTATORS.findIndex((m) => m.name === name)];
   for (const [mutators, base] of [[[], 0.4], [week('Neighborhood Watch'), 0.2], [week('Crime Wave'), 0.6]] as const) {
-    for (const [away, bonus] of [[0, 0], [8, 0], [16, 0.1], [24, 0.2], [500, 0.2]]) {
-      assert.match(rob([...mutators], away, base + bonus - 0.001).notice, /Clean getaway/);
-      assert.match(rob([...mutators], away, base + bonus + 0.001).notice, /Busted/);
+    for (const [target, bonus] of [['new', 0], ['mid', 0.1], ['old', 0.2]] as const) {
+      assert.match(rob([...mutators], target, base + bonus - 0.001).notice, /Clean getaway/);
+      assert.match(rob([...mutators], target, base + bonus + 0.001).notice, /Busted/);
     }
-    for (const roll of [0, 0.99]) assert.deepEqual(rob([...mutators], 500, roll), rob([...mutators], 0, roll));
+    assert.match(rob([...mutators], 'new', base + 0.199, ['new']).notice, /Clean getaway/); // the only mark is the one away longest
+    for (const roll of [0, 0.99]) assert.deepEqual(rob([...mutators], 'old', roll), rob([...mutators], 'new', roll));
   }
 });
 
 test('heists move a tenth of the loot or pay bail, with cooldown and shield', () => {
   const { g, p } = setup(1000);
   const mark = { ...newPlayer(g), coins: 5000 };
-  heist(g, p, mark, 0, 0, 'a', 'b');
+  heist(g, p, mark, [], 0, 0, 'a', 'b');
   assert.deepEqual([p.coins, mark.coins], [1500, 4500]);
-  assert.match(heist(g, p, mark, 1000, 0, 'a', 'b').notice, /laying low/);
+  assert.match(heist(g, p, mark, [], 1000, 0, 'a', 'b').notice, /laying low/);
   const other = { ...newPlayer(g), coins: 1000 };
-  assert.match(heist(g, other, mark, 1000, 0, 'c', 'b').notice, /high alert/);
-  heist(g, p, other, 31 * 60_000, 0.99, 'a', 'c');
+  assert.match(heist(g, other, mark, [], 1000, 0, 'c', 'b').notice, /high alert/);
+  heist(g, p, other, [], 31 * 60_000, 0.99, 'a', 'c');
   assert.deepEqual([p.coins, other.coins], [1350, 1150]);
-  assert.match(heist(g, other, undefined, 0, 0, 'c', 'd').notice, /nothing worth stealing/);
+  assert.match(heist(g, other, undefined, [], 0, 0, 'c', 'd').notice, /nothing worth stealing/);
 });
 
 test('suggested marks are ranked by haul, nudged by grudges and the lead, and rest after being robbed', () => {

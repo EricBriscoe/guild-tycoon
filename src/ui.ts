@@ -195,7 +195,7 @@ function heist({ g, p, now, marks }: Panel) {
   return [
     text(
       `**🥷 Heist** · 🪙 **${fmt(p.coins)}**\n` +
-      `${Math.round(heistChance(g) * 100)}% chance to take up to ${10 * mods(g).heistLoot}% of their coins. Get caught and you pay them 10% of yours, or ten minutes of income if that's more. People who haven't played in a while are easier to rob.` +
+      `${Math.round(heistChance(g) * 100)}% chance to take up to ${10 * mods(g).heistLoot}% of their coins. Get caught and you pay them 10% of yours, or ten minutes of income if that's more. Whoever has been away longest is the easiest to rob.` +
       (resting ? `\n-# Laying low until <t:${Math.ceil(p.heistReadyAt / 1000)}:t>` : ''),
     ),
     ...marks.map(({ id, loot, grudge, leader }) => section(
