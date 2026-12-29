@@ -18,6 +18,8 @@ export interface GameRequest {
   token: string;
   /** Message the clicked component belongs to. */
   messageId?: string;
+  /** Link to the server's home channel, when this is happening somewhere else. */
+  home?: string;
 }
 /** A news update for the Worker to deliver once the interaction response is out. */
 export interface Publish {
@@ -77,7 +79,7 @@ export class GuildDO extends DurableObject<Env> {
     this.g = { ...newGuild(Date.now()), ...(saved && JSON.parse(saved.data)) };
   }
 
-  interact({ userId, command, customId, target, token, messageId }: GameRequest): GameResponse {
+  interact({ userId, command, customId, target, token, messageId, home }: GameRequest): GameResponse {
     const g = this.g;
     const now = Date.now();
     const before = { era: g.era, ascensions: g.ascensions };
@@ -167,10 +169,10 @@ export class GuildDO extends DurableObject<Env> {
     this.persist(userId, p);
 
     if (command === 'top') {
-      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top()) }, publish, crown, listen };
+      return { response: { type: CHANNEL_MESSAGE, data: renderTop(g, now, this.top(), home !== undefined) }, publish, crown, listen };
     }
     const data = renderPanel({
-      view, g, p, userId, now, notice: [loot, draws, result?.notice ?? welcomeBack(g, p, away, now), badge?.notice].filter(Boolean).join('\n> ') || undefined,
+      view, g, p, userId, now, home, notice: [loot, draws, result?.notice ?? welcomeBack(g, p, away, now), badge?.notice].filter(Boolean).join('\n> ') || undefined,
       top: view === 'top' ? this.top() : [],
       shame: view === 'top' ? this.shame() : [],
       marks: view === 'heist' ? pickMarks(g, p, this.rivals(userId), this.top()[0]?.id, now) : [],

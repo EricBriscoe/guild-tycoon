@@ -16,26 +16,30 @@ async function verify(request: Request, body: string, publicKey: string) {
   return crypto.subtle.verify('Ed25519', key, hex(signature), new TextEncoder().encode(timestamp + body));
 }
 
-/** Deliver a news update once Discord has registered the interaction response: edit the live message, else post a new one. */
-async function deliver(guild: DurableObjectStub<GuildDO>, appId: string, token: string, { edit, body }: Publish) {
+/**
+ * Deliver a news update once Discord has registered the interaction response: edit the live message, else post a new one.
+ * It goes to the server's home channel if it has one, as the bot; otherwise wherever this interaction happened.
+ */
+async function deliver(guild: DurableObjectStub<GuildDO>, appId: string, token: string, { edit, body }: Publish, home: string | undefined, botToken: string) {
   await scheduler.wait(1000);
+  const post = home ? `channels/${home}/messages` : `webhooks/${appId}/${token}?wait=true`;
   const send = (path: string, method: string) =>
-    fetch(`https://discord.com/api/v10/webhooks/${appId}/${path}`, {
+    fetch(`https://discord.com/api/v10/${path}`, {
       method,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(home && { authorization: `Bot ${botToken}` }) },
       body: JSON.stringify(body),
     });
   if (edit) {
-    const res = await send(`${edit.token}/messages/${edit.id}`, 'PATCH');
+    const res = await send(home ? `${post}/${edit.id}` : `webhooks/${appId}/${edit.token}/messages/${edit.id}`, 'PATCH');
     if (res.ok) return;
     console.warn('news edit failed', res.status, await res.text());
     // Only a missing message or expired token needs a new message. Anything else (such as a rate
     // limit during a burst) is skipped: the lines stay in the feed and appear with the next edit.
     if (res.status !== 404 && res.status !== 401) return;
   }
-  let res = await send(`${token}?wait=true`, 'POST');
+  let res = await send(post, 'POST');
   // Discord occasionally hasn't registered the interaction yet ("Unknown Webhook"); try once more.
-  if (res.status === 404) res = await scheduler.wait(3000).then(() => send(`${token}?wait=true`, 'POST'));
+  if (res.status === 404) res = await scheduler.wait(3000).then(() => send(post, 'POST'));
   if (!res.ok) return console.warn('news not posted', res.status, await res.text());
   await guild.setFeed(token, ((await res.json()) as { id: string }).id);
 }
@@ -113,6 +117,7 @@ export default {
     }
 
     const guild = env.GUILD.get(env.GUILD.idFromName(interaction.guild_id));
+    const home: string | undefined = JSON.parse(env.HOME_CHANNELS || '{}')[interaction.guild_id];
     const { response, publish, crown: champion, listen }: GameResponse = await guild.interact({
       userId: interaction.member.user.id,
       command: interaction.type === COMPONENT ? undefined : interaction.data.name,
@@ -120,10 +125,11 @@ export default {
       target: interaction.data.values?.[0],
       token: interaction.token,
       messageId: interaction.message?.id,
+      home: home && home !== interaction.channel_id ? `https://discord.com/channels/${interaction.guild_id}/${home}` : undefined,
     });
     // Usage log for tuning: which actions people actually use. No user ids.
     console.log(JSON.stringify({ action: interaction.data.custom_id?.replace(/^heist:.*/, 'heist') ?? `/${interaction.data.name}`, news: publish ? (publish.edit ? 'edit' : 'post') : undefined }));
-    if (publish) ctx.waitUntil(deliver(guild, interaction.application_id, interaction.token, publish));
+    if (publish) ctx.waitUntil(deliver(guild, interaction.application_id, interaction.token, publish, home, env.DISCORD_TOKEN));
     if (champion) ctx.waitUntil(crown(interaction.guild_id, env.DISCORD_TOKEN, champion));
     if (listen) {
       if ((BigInt(interaction.app_permissions) & CAN_READ) === CAN_READ) ctx.waitUntil(eavesdrop(guild, env.DISCORD_TOKEN, interaction.channel_id, listen.word));

@@ -71,6 +71,11 @@ Game rules live in `src/game.ts` and $MEME's moods in `src/market.ts` (pure func
 4. Give the Worker the bot token (`npx wrangler secret put DISCORD_TOKEN`) and the bot the
    **Manage Roles** permission, so it can hand out the season champion role.
 
+To keep a server's news in one place, give the Worker a `HOME_CHANNELS` secret: JSON that maps server ids to
+channel ids, such as `{"123": "456"}`. The bot needs **View Channel** and **Send Messages** there. The game still
+opens anywhere, but outside that channel `/top` is private and the Home tab links to it. Servers without
+one get the news wherever people play.
+
 If the bot has **View Channel** and **Read Message History** where people play, $MEME also hears how busy
 that channel is. At most every 15 minutes, while someone is playing, the Worker reads its recent messages
 and keeps two things until the next price move: how many messages each person sent, without names, and

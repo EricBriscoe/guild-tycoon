@@ -164,28 +164,33 @@ test('the Worker reads the channel once per tick, where it may, and keeps only c
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey) as ArrayBuffer).toString('hex');
   const reads: string[] = [];
   let text = 'secret plans';
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (!url.includes('/channels/')) return Response.json({ id: 'news' });
+  const sent: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, { method = 'GET', headers }: { method?: string; headers: Record<string, string> }) => {
+    if (method !== 'GET') {
+      sent.push(`${method} ${url.replace('https://discord.com/api/v10/', '')} ${headers.authorization ?? 'no token'}`);
+      return Response.json({ id: 'news' });
+    }
     reads.push(url);
     const said = (id: string, extra = {}) => ({ author: { id }, content: text, ...extra });
     return Response.json([said('ann'), said('ann'), said('bob', { reactions: [{ count: 3 }, { count: 1 }] }), said('robot', { author: { id: 'robot', bot: true } })]);
   });
   (globalThis as { scheduler?: object }).scheduler = { wait: async () => {} };
-  const visit = async (app_permissions: bigint) => {
+  const visit = async (app_permissions: bigint, HOME_CHANNELS?: string, name = 'tycoon', channel_id = '55') => {
     const body = JSON.stringify({
-      type: 2, guild_id: '1', channel_id: '55', app_permissions: String(app_permissions), token: 't', application_id: '9',
-      member: { user: { id: 'ann' } }, data: { name: 'tycoon' },
+      type: 2, guild_id: '1', channel_id, app_permissions: String(app_permissions), token: 't', application_id: '9',
+      member: { user: { id: 'ann' } }, data: { name },
     });
     const signature = Buffer.from(await crypto.subtle.sign('Ed25519', keys.privateKey, new TextEncoder().encode(`0${body}`))).toString('hex');
     const pending: Promise<unknown>[] = [];
     const guild = open();
     const res = await worker.fetch!(
       new Request('https://game', { method: 'POST', body, headers: { 'x-signature-ed25519': signature, 'x-signature-timestamp': '0' } }) as never,
-      { DISCORD_PUBLIC_KEY: publicKey, DISCORD_TOKEN: 'x', GUILD: { idFromName: () => 0, get: () => guild } } as never,
+      { DISCORD_PUBLIC_KEY: publicKey, DISCORD_TOKEN: 'x', HOME_CHANNELS, GUILD: { idFromName: () => 0, get: () => guild } } as never,
       { waitUntil: (p: Promise<unknown>) => pending.push(p) } as never,
     );
     assert.equal(res.status, 200);
     await Promise.all(pending);
+    return res.text();
   };
   const both = (1n << 10n) | (1n << 16n);
   await visit(both);
@@ -212,6 +217,28 @@ test('the Worker reads the channel once per tick, where it may, and keeps only c
   t.mock.timers.tick(900_000);
   await visit(1n << 10n); // may not read history here
   assert.equal(reads.length, 1);
+
+  // With a home channel, everything public goes there as the bot, and other channels only get a private pointer.
+  const home = '{"1":"77"}';
+  const news = async (...where: [string?, string?, string?]) => {
+    edit('guild', 1, { feed: { at: 0, id: '' }, drop: 0, nextDrop: 0, boss: null, nextBoss: 1 }); // a boss is due
+    sent.length = 0;
+    return visit(0n, ...where);
+  };
+  assert.doesNotMatch(await news(), /Go there/);
+  assert.deepEqual(sent, ['POST webhooks/9/t?wait=true no token']);
+  assert.match(await news(home), /discord\.com\/channels\/1\/77.*Go there/);
+  assert.deepEqual(sent, ['POST channels/77/messages Bot x']);
+  assert.doesNotMatch(await news(home, 'tycoon', '77'), /Go there/);
+  assert.deepEqual(sent, ['POST channels/77/messages Bot x']);
+  assert.doesNotMatch(await news('{"2":"77"}'), /Go there/); // another server's home
+  assert.equal(JSON.parse(await visit(0n, home, 'top')).data.flags & 64, 64);
+  assert.equal(JSON.parse(await visit(0n, home, 'top', '77')).data.flags & 64, 0);
+  assert.equal(JSON.parse(await visit(0n, undefined, 'top')).data.flags & 64, 0);
+  reads.length = 0;
+  t.mock.timers.tick(900_000);
+  await visit(both, home);
+  assert.match(reads.join(), /channels\/55\/messages\?/); // $MEME still hears the chat where people play
 });
 
 test('the heist tab suggests marks to rob with one press, and remembers who did it', (t) => {

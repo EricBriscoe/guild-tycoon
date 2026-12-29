@@ -21,6 +21,8 @@ export interface Panel {
   /** Suggested heist targets, best first. */
   marks: Mark[];
   members: number;
+  /** Link to the server's home channel, when the panel is open somewhere else. */
+  home?: string;
 }
 
 const EPHEMERAL = 64;
@@ -249,6 +251,10 @@ export function renderPanel(panel: Panel) {
           ...(panel.notice ? [text(`> ${panel.notice}`)] : []),
           separator,
           ...VIEWS[panel.view](panel),
+          ...(panel.home && panel.view === 'home' ? [section(
+            "-# The news and the other players are in the game's own channel. No access? Add it in <id:customize>.",
+            { type: 2, style: 5, url: panel.home, label: '📍 Go there' },
+          )] : []),
         ],
       },
       row(...NAV.map(([view, label]) =>
@@ -275,11 +281,11 @@ export function renderFeed(lines: string[], dropId: number) {
   };
 }
 
-/** Public message payload for `/top`. */
-export function renderTop(g: Guild, now: number, top: TopRow[]) {
+/** Message payload for `/top`, private outside the home channel. */
+export function renderTop(g: Guild, now: number, top: TopRow[], quiet: boolean) {
   const goal = eraGoal(g);
   return {
-    flags: COMPONENTS_V2,
+    flags: quiet ? EPHEMERAL | COMPONENTS_V2 : COMPONENTS_V2,
     allowed_mentions: { parse: [] },
     components: [{
       type: 17,
