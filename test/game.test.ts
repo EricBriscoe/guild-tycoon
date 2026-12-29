@@ -197,6 +197,24 @@ test("the jackpot, tickets and unclaimed winnings carry into a new season, cut t
   assert.deepEqual([g.pot, g.draws.a.won, g.tickets.b.count], [cap, cap, 1]);
 });
 
+test('marks are easier to rob the longer they have been away, whatever the week, and no message says so', () => {
+  const hour = 3_600_000;
+  const now = 1000 * hour;
+  const rob = (mutators: number[], away: number, roll: number) => {
+    const { g, p } = setup(1000);
+    g.mutators = mutators;
+    return heist(g, p, { ...newPlayer(g), coins: 5000, seen: now - away * hour }, now, roll, 'a', 'b');
+  };
+  const week = (name: string) => [MUTATORS.findIndex((m) => m.name === name)];
+  for (const [mutators, base] of [[[], 0.4], [week('Neighborhood Watch'), 0.2], [week('Crime Wave'), 0.6]] as const) {
+    for (const [away, bonus] of [[0, 0], [8, 0], [16, 0.1], [24, 0.2], [500, 0.2]]) {
+      assert.match(rob([...mutators], away, base + bonus - 0.001).notice, /Clean getaway/);
+      assert.match(rob([...mutators], away, base + bonus + 0.001).notice, /Busted/);
+    }
+    for (const roll of [0, 0.99]) assert.deepEqual(rob([...mutators], 500, roll), rob([...mutators], 0, roll));
+  }
+});
+
 test('heists move a tenth of the loot or pay bail, with cooldown and shield', () => {
   const { g, p } = setup(1000);
   const mark = { ...newPlayer(g), coins: 5000 };

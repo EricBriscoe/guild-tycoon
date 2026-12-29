@@ -231,7 +231,10 @@ test('the heist tab suggests marks to rob with one press, and remembers who did 
   assert.deepEqual([player('1').coins, player('2').coins, player('2').robber], [1500, 4500, '<@1>']);
   assert.deepEqual(rows(after), []); // on high alert now
   assert.match(act(open(), '2', 'nav:heist'), /<@1> · .*robbed you <t:/);
+  const { seen } = player('1');
+  t.mock.timers.tick(60_000);
   assert.match(act(open(), '3', 'heist', { target: '1' }), /Clean getaway: \+100/); // the picker still works
+  assert.equal(player('1').seen, seen); // being robbed isn't playing
 });
 
 test('players hear once in the news, and on the Guild tab, that the rules change next season', (t) => {

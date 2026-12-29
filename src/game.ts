@@ -175,6 +175,10 @@ const TICKET_GROWTH = 1.25;
 const HEIST_COOLDOWN_MS = 30 * 60_000;
 const HEIST_SHIELD_MS = 3_600_000;
 const HEIST_CHANCE = 0.4;
+/** Marks who haven't played lately are easier to rob, but a night's sleep is safe: the bonus grows between these two. */
+const HEIST_IDLE_BONUS = 0.2;
+const HEIST_IDLE_FROM_MS = 8 * 3_600_000;
+const HEIST_IDLE_FULL_MS = 24 * 3_600_000;
 const MARKS = 5;
 /** A robbed mark sinks down the list, climbing back over this long so the same person isn't robbed all day. */
 const MARK_REST_MS = 86_400_000;
@@ -294,8 +298,8 @@ export const MUTATORS: { emoji: string; name: string; effect: string; mods: Part
   { emoji: '🪧', name: 'General Strike', effect: 'Work pays half, buildings earn ×1.5', mods: { work: 0.5, build: 1.5 } },
   { emoji: '💪', name: 'Hustle Culture', effect: 'Work pays ×3, buildings earn ×0.75', mods: { work: 3, build: 0.75 } },
   { emoji: '⛏️', name: 'Gold Rush', effect: 'buildings double every 15 instead of 25', mods: { milestone: 0.6 } },
-  { emoji: '🚔', name: 'Crime Wave', effect: 'heists succeed 60% of the time for double loot', mods: { heist: 1.5, heistLoot: 2 } },
-  { emoji: '🛡️', name: 'Neighborhood Watch', effect: 'heists succeed 20% of the time', mods: { heist: 0.5 } },
+  { emoji: '🚔', name: 'Crime Wave', effect: 'heist odds start at 60%, for double loot', mods: { heist: 1.5, heistLoot: 2 } },
+  { emoji: '🛡️', name: 'Neighborhood Watch', effect: 'heist odds start at 20%', mods: { heist: 0.5 } },
   { emoji: '🎰', name: 'Casino Week', effect: 'lottery draws twice as often', mods: { draws: 0.5 } },
   { emoji: '👹', name: 'Boss Rush', effect: 'bosses every 1–2 hours, half HP', mods: { bosses: 1 / 3, bossHp: 0.5 } },
   { emoji: '🚁', name: 'Helicopter Money', effect: 'stimulus checks three times as often', mods: { drops: 1 / 3 } },
@@ -815,7 +819,10 @@ export function collectDraws(g: Guild, p: Player, userId: string): string | unde
   ].filter(Boolean).join(' ');
 }
 
+/** Odds against someone who played recently. What idleness adds stays out of every message, so nobody's habits show. */
 export const heistChance = (g: Guild) => HEIST_CHANCE * mods(g).heist;
+const idleBonus = (target: Player, now: number) =>
+  HEIST_IDLE_BONUS * Math.min(1, Math.max(0, (now - target.seen - HEIST_IDLE_FROM_MS) / (HEIST_IDLE_FULL_MS - HEIST_IDLE_FROM_MS)));
 
 /** What robbing someone who holds `coins` pays, capped by the robber's own means so newcomers can't empty a whale. */
 const haul = (g: Guild, p: Player, coins: number) =>
@@ -844,7 +851,7 @@ export function heist(g: Guild, p: Player, target: Player | undefined, now: numb
   if (!target || target.run !== g.ascensions || target.coins < 100) return { notice: `🥷 ${victim} has nothing worth stealing.` };
   if (now < target.shieldUntil) return { notice: `🚨 ${victim} is on high alert until <t:${Math.ceil(target.shieldUntil / 1000)}:t>.` };
   p.heistReadyAt = now + HEIST_COOLDOWN_MS;
-  if (roll < heistChance(g)) {
+  if (roll < heistChance(g) + idleBonus(target, now)) {
     const loot = haul(g, p, target.coins);
     target.coins -= loot;
     Object.assign(target, { shieldUntil: now + HEIST_SHIELD_MS, robber: who, robbedAt: now });
