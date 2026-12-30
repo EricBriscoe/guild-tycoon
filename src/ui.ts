@@ -65,9 +65,9 @@ const crown = (g: Guild) => `${contest(g.season).emoji} ${contest(g.season).titl
 const badge = ({ key, tier, need, have }: ReturnType<typeof nextBadge>) =>
   `${badgeName(key, tier)} (${fmt(have)}/${fmt(need)} ${BADGES[key].counts})`;
 
-/** A badge this player hasn't started, so they try something new; otherwise the tier they're closest to. */
+/** A badge this player hasn't started, so they try something new; otherwise the tier they're closest to. Never dailies, which nobody can hurry along. */
 function nextBadge(p: Player) {
-  const goals = BADGE_KEYS.map((key) => {
+  const goals = BADGE_KEYS.filter((key) => key !== 'dailies').map((key) => {
     const tier = badgeTier(key, p.stats[key]) + 1;
     const need = BADGES[key].base * 10 ** (tier - 1);
     return { key, tier, need, have: p.stats[key] ?? 0 };

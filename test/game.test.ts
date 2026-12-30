@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starMult, starsFor, tick, work, heist, pickMarks, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starMult, starsFor, tick, work, heist, pickMarks, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES, BADGES,
 } from '../src/game.ts';
 import type { Guild, Player } from '../src/game.ts';
+import { renderPanel } from '../src/ui.ts';
 
 /** Repeatable rolls. */
 const dice = (seed = 1234) => () => {
@@ -457,4 +458,12 @@ test('badges have endless tiers that each boost production', () => {
   near(g.rate, p.rate);
   assert.deepEqual([badgeTier('work', 99), badgeTier('work', 100), badgeTier('work', 999), badgeTier('work', 1e6)], [0, 1, 1, 5]);
   assert.equal(roman(14), 'XIV');
+});
+
+test('the next badge on Home is never the daily bonus one', () => {
+  const { g, p } = setup();
+  for (const key of Object.keys(BADGES) as (keyof typeof BADGES)[]) p.stats[key] = BADGES[key].base;
+  p.stats.dailies = 9; // the closest to its next tier
+  p.stats.heists = 5;
+  assert.match(JSON.stringify(renderPanel({ g, p, userId: 'x', view: 'home', now: 0, top: [], shame: [], marks: [], members: 1 })), /next: 🥷 Cat Burglar II \(5\/10/);
 });
