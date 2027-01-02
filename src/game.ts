@@ -47,6 +47,8 @@ export interface Guild {
   unreported: number;
   /** Dividends paid per share so far, like `idx` for production. */
   dividendIdx: number;
+  /** What one share has become with its dividends reinvested at each price update, and the coins that took. */
+  drip: { shares: number; spent: number };
   /** Raid boss everyone fights with Work, or null; it escapes at `until`. */
   boss: { name: string; affix: number; hp: number; maxHp: number; until: number; dmg: Record<string, number> } | null;
   /** When the next boss is due, or 0 if unscheduled. */
@@ -97,8 +99,11 @@ export interface Player {
   invested: number;
   /** Price update of the last sale that counted toward the badge, so splitting one sale into many doesn't. */
   soldTick: number;
-  /** `guild.dividendIdx` when this player was last paid. */
+  /** `guild.dividendIdx` and `guild.drip` when this player was last paid. */
   dividendIdx: number;
+  dripIdx: Guild['drip'];
+  /** Dividends buy more $MEME instead of landing in the wallet. */
+  drip: boolean;
   /** Quantity selected on the Build tab. */
   buyAmount: 1 | 10 | 'max';
   /** Lifetime action counts behind badges; never reset. */
@@ -375,6 +380,7 @@ export function workPower(g: Guild, p: Player, now: number) {
 }
 
 const freshStock = () => ({ price: STOCK_BASE, tick: 0, history: [], earnings: 0, pe: PE, shares: 0, split: 1 });
+const freshDrip = () => ({ shares: 1, spent: 0 });
 const freshProjects = () => PROJECTS.map(() => ({ level: 0, funded: 0 }));
 
 export function newGuild(now: number): Guild {
@@ -382,7 +388,7 @@ export function newGuild(now: number): Guild {
     era: 1, progress: 0, stars: 0, record: 0, ascensions: 0, idx: 0, lastTick: now, rate: 0,
     projects: freshProjects(), rallyUntil: 0, rallyReadyAt: 0, lifetime: 0, pot: 0, tickets: {}, nextDraw: 0, draws: {},
     drop: 0, dropBy: '', dropClaims: [], nextDrop: 0, boss: null, nextBoss: 0, loot: {}, season: 1, seasonEnds: 0, champion: '', mutators: [],
-    seed: Math.floor(Math.random() * 2 ** 32), stock: freshStock(), market: freshMarket(), unreported: 0, dividendIdx: 0,
+    seed: Math.floor(Math.random() * 2 ** 32), stock: freshStock(), market: freshMarket(), unreported: 0, dividendIdx: 0, drip: freshDrip(),
     feed: { token: '', id: '', at: 0, lines: [] },
   };
 }
@@ -391,7 +397,7 @@ export function newPlayer(g: Guild): Player {
   return {
     run: g.ascensions, coins: 0, earned: 0, season: g.season, wins: 0, lifetime: 0, gens: GENERATORS.map(() => 0), tool: 0,
     rate: 0, idx: g.idx, lastWork: 0, dailyDay: -1, streak: 0, seen: 0,
-    lost: 0, heistReadyAt: 0, shieldUntil: 0, robber: '', robbedAt: 0, shares: 0, invested: 0, soldTick: 0, dividendIdx: g.dividendIdx, buyAmount: 1, stats: {}, base: {},
+    lost: 0, heistReadyAt: 0, shieldUntil: 0, robber: '', robbedAt: 0, shares: 0, invested: 0, soldTick: 0, dividendIdx: g.dividendIdx, dripIdx: { ...g.drip }, drip: false, buyAmount: 1, stats: {}, base: {},
   };
 }
 
@@ -438,13 +444,24 @@ export function settle(g: Guild, p: Player) {
     p.coins += gain;
     p.earned += gain;
     p.lifetime += gain;
-    const dividends = p.shares * (g.dividendIdx - p.dividendIdx);
+    const dividends = unpaid(g, p);
+    const { coins } = p;
     earn(g, p, dividends);
     g.unreported -= dividends; // the company's own payout isn't new business
+    if (p.drip) {
+      p.coins = coins;
+      p.invested += dividends;
+      p.shares *= g.drip.shares / p.dripIdx.shares;
+    }
   }
   p.idx = g.idx;
   p.dividendIdx = g.dividendIdx;
+  p.dripIdx = { ...g.drip };
 }
+
+/** Dividends since a player last settled. */
+const unpaid = (g: Guild, p: Player) =>
+  p.shares * (p.drip ? (g.drip.spent - p.dripIdx.spent) / p.dripIdx.shares : g.dividendIdx - p.dividendIdx);
 
 /** Coins from an action (not passive income) count toward the era too. */
 function earn(g: Guild, p: Player, amount: number) {
@@ -582,7 +599,7 @@ export function endSeason(g: Guild, now: number, podium: { id: string; score: nu
   const changed = oldRules(g);
   const season = g.season + 1;
   Object.assign(g, {
-    stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), stock: freshStock(), market: freshMarket(), unreported: 0, boss: null, loot: {},
+    stars: g.stars + stars, record: Math.max(g.record, g.era), ascensions: g.ascensions + 1, era: 1, progress: 0, rate: 0, projects: freshProjects(), stock: freshStock(), market: freshMarket(), drip: freshDrip(), unreported: 0, boss: null, loot: {},
     season, seasonEnds: nextSeasonEnd(now), mutators: rollMutators(g.seed, season),
   });
   g.pot = carryOver(g, g.pot);
@@ -707,7 +724,10 @@ export function tickStock(g: Guild, now: number, rand: () => number): string | u
     stock.pe = step.pe;
     stock.price = (stock.earnings * stock.pe) / stock.shares;
     stock.history = [...stock.history, stock.price].slice(-STOCK_HISTORY);
-    g.dividendIdx += (stock.earnings * PAYOUT * mods(g).stock) / TICKS_PER_YEAR / stock.shares;
+    const dividend = (stock.earnings * PAYOUT * mods(g).stock) / TICKS_PER_YEAR / stock.shares;
+    g.dividendIdx += dividend;
+    g.drip.spent += g.drip.shares * dividend;
+    g.drip.shares *= 1 + dividend / stock.price;
     while (stock.price / stock.split >= SPLIT_PRICE) stock.split *= 10;
     if (step.news) news = `${step.news} Now ${fmt(stockQuote(g).price)}.`;
   }
@@ -754,6 +774,12 @@ export function trade(g: Guild, p: Player, side: string, percent: number): Resul
     count(p, 'trades');
   }
   return { notice: `${profit >= 0 ? '💰' : '🧻'} Sold for ${fmt(proceeds)} 🪙 (${profit >= 0 ? '+' : '−'}${fmt(Math.abs(profit))}).` };
+}
+
+/** Choose where dividends go from now on. Call after `settle`, so earlier ones are already paid. */
+export function setDrip(p: Player, on: boolean): Result {
+  p.drip = on;
+  return { notice: on ? '♻️ DRIP on: your dividends now buy more $MEME, even while you\'re away.' : '💵 DRIP off: your dividends now go to your wallet.' };
 }
 
 const nextTicket = (g: Guild, owned: number) => Math.max(MIN_TICKET, g.rate * TICKET_SECONDS) * baseMultiplier(g) * TICKET_GROWTH ** owned;
@@ -822,8 +848,8 @@ export const heistChance = (g: Guild) => HEIST_CHANCE * mods(g).heist;
 
 export interface Rival { id: string; player: Player }
 
-/** What a player would hold once settled. */
-const wallet = (g: Guild, o: Player) => o.coins + o.rate * (g.idx - o.idx) + o.shares * (g.dividendIdx - o.dividendIdx);
+/** The coins a player would have once settled. */
+const wallet = (g: Guild, o: Player) => o.coins + o.rate * (g.idx - o.idx) + (o.drip ? 0 : unpaid(g, o));
 const worthRobbing = (g: Guild, o: Player) => o.run === g.ascensions && wallet(g, o) >= 100;
 
 /** Spread evenly by who played last, not by hours, so one long absence doesn't make everyone else safe. */

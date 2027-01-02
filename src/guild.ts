@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, oldRules, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, pickMarks, rally, rollDrop, rulesNotice, settle, starMult, tick, tickStock, trade, work,
+  autoBuy, buyGen, buyTickets, buyTool, claimDrop, collectDraws, collectLoot, contest, daily, drawLottery, newBadges, endSeason, hitBoss, nextSeasonEnd, oldRules, rollBoss, rollMutators, tickBoss, eraName, fmt, fund, gossip, heist, newGuild, newPlayer, pickMarks, rally, rollDrop, rulesNotice, setDrip, settle, starMult, tick, tickStock, trade, work,
 } from './game.ts';
 import type { Guild, Player, Result } from './game.ts';
 import { listeningFor } from './market.ts';
@@ -145,6 +145,9 @@ export class GuildDO extends DurableObject<Env> {
       else if (name === 'stonk') {
         view = 'stonks';
         result = trade(g, p, args[0], Number(args[1]));
+      } else if (name === 'drip') {
+        view = 'stonks';
+        result = setDrip(p, args[0] === 'on');
       } else if (name === 'auto') {
         view = 'build';
         result = autoBuy(g, p);
@@ -201,8 +204,8 @@ export class GuildDO extends DurableObject<Env> {
     const { feed, ...g } = this.g;
     const players = this.sql.exec<{ data: string }>('SELECT data FROM players ORDER BY seen DESC').toArray()
       .map(({ data }) => {
-        const { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, lost, shares, stats } = JSON.parse(data);
-        return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, lost, shares, stats };
+        const { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, lost, shares, drip, stats } = JSON.parse(data);
+        return { coins, earned, lifetime, rate, tool, gens, streak, seen, run, season, wins, lost, shares, drip, stats };
       });
     return { g, players };
   }

@@ -178,10 +178,11 @@ function stonks({ g, p }: Panel) {
       `**📈 $MEME** — **${fmt(quote.price)}** (${change(price, previous)})\n\`${chart}\` ${(STOCK_HISTORY * STOCK_TICK_MS) / 3_600_000}h\n` +
       `Market cap **${fmt(quote.cap)}** · EPS **${fmt(quote.eps)}** · P/E **${quote.pe.toFixed(1)}** · Dividend yield **${(quote.yield * 100).toFixed(1)}%**`,
     ),
-    text(
+    section(
       `Wallet 🪙 **${fmt(p.coins)}** · Bag 🪙 **${fmt(bag)}**` +
       (p.invested >= 1 ? ` (${change(bag, p.invested)})` : '') +
-      `\n-# 💵 +${fmt((bag * quote.yield) / YEAR_HOURS)}/h dividends\n-# 👂 $MEME reacts to the game, to how busy this channel is, and now and then to a word. It keeps no messages.`,
+      `\n-# 💵 +${fmt((bag * quote.yield) / YEAR_HOURS)}/h dividends, ${p.drip ? 'buying more $MEME' : 'paid to your wallet'}\n-# 👂 $MEME reacts to the game, to how busy this channel is, and now and then to a word. It keeps no messages.`,
+      button(`act:drip:${p.drip ? 'off' : 'on'}`, `♻️ DRIP: ${p.drip ? 'on' : 'off'}`, p.drip ? Style.Primary : Style.Secondary),
     ),
     row(
       button('act:stonk:buy:25', 'Buy 25%', Style.Success, p.coins < 4),

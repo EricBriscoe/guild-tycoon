@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   autoBuy, buyGen, daily, eraGoal, fmt, fund, genCost, maxAffordable, multiplier, newGuild, newPlayer, projectCost, rally,
-  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starMult, starsFor, tick, work, heist, pickMarks, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES, BADGES,
+  claimDrop, collectLoot, endSeason, nextSeasonEnd, hitBoss, rollBoss, tickBoss, rollDrop, stockQuote, tickStock, trade, settle, starMult, starsFor, tick, work, heist, pickMarks, buyTickets, collectDraws, drawLottery, ticketCost, MUTATORS, mods, rollMutators, genOutput, newBadges, badgeTier, roman, AFFIXES, BADGES, setDrip,
 } from '../src/game.ts';
 import type { Guild, Player } from '../src/game.ts';
 import { renderPanel } from '../src/ui.ts';
@@ -385,6 +385,45 @@ test('$MEME dividends count as earnings once, but not as company earnings', () =
   settle(g, p);
   settle(g, p);
   assert.deepEqual([p.coins, p.earned, g.progress, g.unreported], [50, 50, 50, 0]);
+});
+
+test('DRIP buys at each update\'s own price, and a robber can\'t reach it', () => {
+  const { g, p } = setup(1000);
+  const off = newPlayer(g);
+  const update = (price: number) => { // no mood roll: pin the price, and with it the dividend
+    Object.assign(g.stock, { earnings: 1e6, pe: price / 1000, shares: 1e3, price });
+    const before = g.dividendIdx;
+    tickStock(g, (g.stock.tick + 1) * 900_000, () => 0.5);
+    return { price: g.stock.price, dividend: g.dividendIdx - before };
+  };
+  g.stock.tick = 1;
+  g.stock.shares = 1e3;
+  Object.assign(p, { shares: 10, invested: 500 });
+  off.shares = 10;
+  setDrip(p, true);
+  let shares = 10;
+  let spent = 0;
+  for (const price of [40_000, 12_000, 30_000]) {
+    const at = update(price);
+    spent += shares * at.dividend;
+    shares += (shares * at.dividend) / at.price;
+  }
+  assert.deepEqual(pickMarks(g, off, [{ id: 'p', player: { ...p, seen: 1 } }], undefined, 0).map((m) => m.loot), [100]); // a tenth of the coins alone
+  settle(g, p);
+  settle(g, off);
+  near(p.shares, shares);
+  near(p.invested, 500 + spent);
+  near(p.earned, spent);
+  near(p.coins, 1000);
+  near(g.progress, spent + off.earned);
+  near(g.unreported, 0);
+  assert.equal(off.shares, 10);
+  assert.ok(off.coins > 0 && off.coins < spent);
+  setDrip(p, false);
+  const { dividend } = update(20_000);
+  settle(g, p);
+  near(p.shares, shares);
+  near(p.coins, 1000 + shares * dividend);
 });
 
 test('number formatting', () => {

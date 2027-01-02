@@ -157,6 +157,26 @@ test('actions reach the market without giving its plans away on screen', (t) => 
   assert.doesNotMatch(screens.join(), /wiring|omens|password|"lean"|hangover/);
 });
 
+test('the DRIP button pays out first, then reinvests from there on without stirring the market', (t) => {
+  const { open, edit, player, db } = setup();
+  const now = Date.UTC(2026, 11, 30, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  act(open(), 'a', 'nav:home');
+  edit('players', 'a', { shares: 7, dripIdx: null, drip: null }); // saved before DRIP existed
+  edit('guild', 1, { drip: null, stock: { shares: 1e5, earnings: 1e8, pe: 22, price: 22_000, tick: now / 900_000 } });
+  assert.match(act(open(), 'a', 'nav:stonks'), /paid to your wallet.*DRIP: off/);
+  t.mock.timers.setTime(now + 900_000);
+  assert.match(act(open(), 'a', 'act:drip:on'), /buying more \$MEME.*DRIP: on/);
+  const { coins, shares } = player('a');
+  assert.ok(coins > 0);
+  assert.equal(shares, 7);
+  t.mock.timers.setTime(now + 1_800_000);
+  act(open(), 'a', 'nav:stonks');
+  assert.equal(player('a').coins, coins);
+  assert.ok(player('a').shares > 7);
+  assert.deepEqual(JSON.parse(db.prepare('SELECT data FROM guild').get()!.data as string).market.heard, {});
+});
+
 test('the Worker reads the channel once per tick, where it may, and keeps only counts and whether the word was said', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 30, 12) });
   const { open, edit, db } = setup();

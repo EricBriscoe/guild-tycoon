@@ -22,7 +22,8 @@ sends interactions over HTTP, and each server's game lives in its own SQLite-bac
   hall of shame.
 - Invest in **$MEME**, stock in the guild itself. Its price is the guild's earnings times a market-like
   P/E, so it grows at the pace of the game, and splits 10-for-1 whenever a share hits 1,000. A fiscal
-  year lasts two hours and pays about a 1.8% dividend, which counts as earnings. Each
+  year lasts two hours and pays about a 1.8% dividend, which counts as earnings. Turn on
+  **DRIP** and your dividends buy more $MEME at every price update, even while you're away. Each
   season it lists at 100 once the guild's earnings settle, usually within a day.
 - $MEME has **moods**: calm, bubbles that can pop at any moment, hangovers and recoveries. What people do
   in the game, and how busy the channel is, sways it. How is different in every server and keeps
